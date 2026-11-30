@@ -94,6 +94,12 @@ repo-kit/
 | `branches.py` | `branches prune` (replaces `prune-branches.sh`) | 1D |
 | `credentials.py` | The Apps' credentials in a sops + age file, `rk secrets`; sops faked in tests | 1D |
 
+## Consumers: Mission Control
+
+Mission Control (MC) drives rk as an agent API: it calls `rk wt start/sync/done` and reads the `rk/1` envelope
+([api.md](api.md)), from a Linux container with its own clone ([containers.md](containers.md)). Workers hold no push
+credentials; MC calls `wt sync` only on the Commander's approval.
+
 ## Constraints carried over
 
 These come from GTH's `CONTRIBUTING.md` and shape everything rk does:

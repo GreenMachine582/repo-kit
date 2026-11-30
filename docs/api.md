@@ -89,6 +89,8 @@ The same codes apply without `--json`, where the message goes to stderr.
 | `person_only` | `github apply`, `configure`, `bootstrap`, `secrets *`, `fleet configure`, when unattended | |
 | `needs_person` | a question rk would ask (`sync --adopt`, the `install` retarget, `fleet upgrade`), when unattended | |
 | `bad_unattended` | any command, when `RK_UNATTENDED` isn't `1`, `true`, `yes`, `0`, `false`, `no` or empty | |
+| `no_home` | any command that reads the user config, when there is no home directory to expand `~` (set `REPO_KIT_CONFIG` and `worktree_root`) | |
+| `foreign_path` | any command that reads the user config, when `worktree_root` is a Windows path on Linux or macOS | |
 | `repo_unusable` | `fleet list` (one per repo that isn't its checkout) | |
 | `git_missing`, `gh_missing`, `bash_missing`, `fetch_failed`, `remote_unreachable` | any (exit 3) | |
 | `refused` | a refusal that has no code of its own yet | |

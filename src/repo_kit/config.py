@@ -49,6 +49,38 @@ class ConfigError(RkError):
     """A config file that can't be read, or has unknown keys or wrong types."""
 
 
+# Patched by tests: pure checks below take it as a parameter, so they run the same on any OS.
+_IS_WINDOWS = os.name == "nt"
+
+_WINDOWS_PATH = re.compile(r"^[A-Za-z]:[\\/]")
+_HOST_MOUNT = re.compile(r"^(/mnt/[A-Za-z](/|$)|/run/desktop/mnt/host/)")
+
+
+def _home_path(text: str) -> Path:
+    """`Path(text).expanduser()`, but a missing home directory (a container user with no passwd
+    entry) is a `ConfigError` that says what to set, not a `RuntimeError` traceback."""
+    try:
+        return Path(text).expanduser()
+    except RuntimeError as exc:
+        raise ConfigError(
+            f"no home directory to expand `{text}`: set {USER_CONFIG_ENV} and `worktree_root` "
+            "(such as /work/wt), and use absolute paths",
+            code="no_home",
+        ) from exc
+
+
+def is_windows_path(text: str, windows: bool) -> bool:
+    """True when `text` is a Windows path (a drive letter or a backslash) and this isn't Windows."""
+    return not windows and (bool(_WINDOWS_PATH.match(text)) or "\\" in text)
+
+
+def host_mount(text: str) -> str | None:
+    """The Windows-host mount prefix `text` lies under (WSL's /mnt/c, Docker Desktop's
+    /run/desktop/mnt/host), or None."""
+    match = _HOST_MOUNT.match(text)
+    return match.group(0).rstrip("/") if match else None
+
+
 @dataclass(frozen=True)
 class ExtraFile:
     """One file release-please bumps next to the release type's own: its `extra-files` entry."""
@@ -149,7 +181,7 @@ class FleetConfig:
 
 @dataclass(frozen=True)
 class UserConfig:
-    worktree_root: Path = field(default_factory=lambda: Path("~/dev/wt").expanduser())
+    worktree_root: Path = field(default_factory=lambda: _home_path("~/dev/wt"))
     # The sops-encrypted credentials file (docs/github-app.md). Encrypted, so it may be synced.
     secrets_file: str = ""
     # `doctor` warns when an App key was stored longer ago than this (days).
@@ -158,7 +190,7 @@ class UserConfig:
 
     @property
     def secrets_path(self) -> Path | None:
-        return Path(self.secrets_file).expanduser() if self.secrets_file else None
+        return _home_path(self.secrets_file) if self.secrets_file else None
 
 
 def _type_name(tp: Any) -> str:
@@ -185,7 +217,7 @@ def _convert(value: Any, tp: Any, key: str, source: Path) -> Any:
     if tp is Path:
         if not isinstance(value, str):
             raise ConfigError(f"{source}: `{key}` must be a path string")
-        return Path(value).expanduser()
+        return _home_path(value)
     # bool is a subclass of int: don't let `true` through as an int, or 1 as a bool.
     if tp is int and isinstance(value, bool) or not isinstance(value, tp):
         raise ConfigError(f"{source}: `{key}` must be {_type_name(tp)}, got {value!r}")
@@ -293,8 +325,8 @@ def load_repo_config(repo_root: Path) -> RepoConfig:
 def user_config_path() -> Path:
     env = os.environ.get(USER_CONFIG_ENV)
     if env:
-        return Path(env).expanduser()
-    return Path("~/.config/repo-kit/config.toml").expanduser()
+        return _home_path(env)
+    return _home_path("~/.config/repo-kit/config.toml")
 
 
 def synced_folder(path: Path) -> str | None:
@@ -344,6 +376,13 @@ def parse_user_config(data: dict[str, Any], source: Path) -> UserConfig:
                 f'{source}: `fleet.repos` key "{slug}" must be a GitHub slug, such as '
                 f'"GreenMachine582/PyFinBot"'
             )
+    if is_windows_path(str(config.worktree_root), _IS_WINDOWS):
+        raise ConfigError(
+            f"{source}: `worktree_root` ({config.worktree_root}) is a Windows path, and this "
+            "isn't Windows. Use a path on this machine (in a container, such as /work/wt). "
+            "See docs/containers.md.",
+            code="foreign_path",
+        )
     synced = synced_folder(config.worktree_root)
     if synced:
         raise ConfigError(

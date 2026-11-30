@@ -58,10 +58,9 @@ Shipped: `wt start --if-missing`, and a warning when setup leaves a dirty tree.
 
 ### 0.6
 Done when `rk fleet doctor` is all OK from the MC container.
-- [ ] **(lead)** Linux CI on every PR (both OSes required before 1.0)
-- [ ] **(lead)** Container paths for `worktree_root` and the synced-folder refusal
-- [ ] **(lead)** `REPO_KIT_CONFIG` and `docs/containers.md`
 - [ ] **(lead)** Phases 2 and 3 finished
+- [ ] **(you)** Run `rk github apply` on repo-kit, so `test (container)` is required
+- [ ] **(you)** Run `rk fleet doctor` from the MC container once it exists: 0.6's exit test
 
 ### 0.7
 Done when every command MC calls has `--json` on the envelope.

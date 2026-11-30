@@ -111,6 +111,7 @@ uv pip install -e ".[dev]"
 | [docs/checks-and-release.md](docs/checks-and-release.md) | ✅ `pr-checks` and `release` reusable workflows |
 | [docs/api.md](docs/api.md) | 🔌 The `rk/1` JSON envelope, error codes and exit codes for tools |
 | [docs/fleet.md](docs/fleet.md) | 🚢 `rk fleet`: doctor, sync --check, configure and upgrade across every repo |
+| [docs/containers.md](docs/containers.md) | 🐳 Running rk in a container: paths, config, gh auth and the lock |
 | [docs/rulesets.md](docs/rulesets.md) | 🔒 Rulesets, repo settings and branch pruning |
 | [docs/adoption.md](docs/adoption.md) | 📦 Install, upgrade, versioning and per-repo changes |
 | [docs/testing.md](docs/testing.md) | 🧪 Unit tests, Git and file sync scenarios, pilot checks |
