@@ -77,7 +77,8 @@ Refuses unless every condition holds. Each has its own override:
 
 Every failing condition is reported at once, each with its override. All checks run before anything is removed. Then it
 undoes links, removes `[worktree].env_dirs` (the part most likely to hit a Windows file lock), removes the worktree,
-deletes the local branch, and prunes. The skill text forbids Claude from using any override unasked.
+deletes the local branch, and prunes. The skill text forbids Claude from using any override unasked, and rk refuses all three when `RK_UNATTENDED` is set
+(see [api.md](api.md#unattended-mode)).
 
 If removal stops partway (a locked file), rk says which path to free, and rerunning `rk wt done` finishes the job
 without `--discard-changes`: tracked files the first run already deleted are expected, while any other change still

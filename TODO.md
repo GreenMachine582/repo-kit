@@ -54,7 +54,6 @@ line; the `rk/1` envelope, error codes, exit codes and `--json` on `wt *` and `f
 
 ### 0.5
 Done when MC Phase 1 can drive `wt start/sync/done` with no text parsing.
-- [ ] **(lead)** `RK_UNATTENDED` / `--unattended`: rejects the three `wt done` overrides (hard rule 7, in code)
 - [ ] **(lead)** `wt start --if-missing`
 - [ ] **(lead)** Setup leaves a clean tree (warn otherwise)
 
