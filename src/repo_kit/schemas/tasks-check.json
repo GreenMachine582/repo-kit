@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "rk/1/tasks-check",
+  "title": "result of rk tasks check",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "file",
+    "present",
+    "warnings",
+    "tasks",
+    "phases"
+  ],
+  "properties": {
+    "file": {
+      "type": "string"
+    },
+    "present": {
+      "type": "boolean"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/warning"
+      }
+    },
+    "tasks": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "phases": {
+      "type": "integer",
+      "minimum": 0
+    }
+  },
+  "$defs": {
+    "warning": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "message"
+      ],
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

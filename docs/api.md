@@ -17,11 +17,20 @@ exit-code contract. Nothing needs scraping from text.
 | `rk wt done --json` | [wt-done.json](../src/repo_kit/schemas/wt-done.json) |
 | `rk wt list --json` | [wt-list.json](../src/repo_kit/schemas/wt-list.json) |
 | `rk fleet list --json` | [fleet-list.json](../src/repo_kit/schemas/fleet-list.json) |
+| `rk tasks check --json` | [tasks-check.json](../src/repo_kit/schemas/tasks-check.json) |
+| `rk tasks list --json` | [tasks-list.json](../src/repo_kit/schemas/tasks-list.json) |
+| `rk tasks show <id> --json` | [tasks-show.json](../src/repo_kit/schemas/tasks-show.json) |
+| `rk tasks next --json` | [tasks-next.json](../src/repo_kit/schemas/tasks-next.json) |
 
 `wt start`'s `result` has `branch`, `path`, `base` and `start_point`, plus `existed` (true when `--if-missing` returned
 a worktree that was already there), `setup` (`ran`, `skipped` or `already_done`) and `setup_left`
 (`{"changed": [...], "ignored": [...]}`: files setup left that would make `wt sync` or `wt done` refuse; both empty
 when the tree is clean).
+
+Every `rk tasks` command reads and never writes, so unattended mode changes nothing for it. Each puts validation
+problems in `errors[]`, and warnings in `result.warnings[]` (`code` and `message`, with no `override`). A task file
+with errors makes `rk tasks check` exit 1 with `ok` false, and its `result` still carries `file`, `present` and the
+warnings. The other three commands exit 1 with `result` null. See [tasks.md](tasks.md).
 
 `rk doctor --json` and `rk status --json` keep their own `schema_version: 1` documents for now. Moving them, and the
 other commands, onto the envelope is planned (see [TODO.md](../TODO.md)).
@@ -91,6 +100,13 @@ The same codes apply without `--json`, where the message goes to stderr.
 | `bad_unattended` | any command, when `RK_UNATTENDED` isn't `1`, `true`, `yes`, `0`, `false`, `no` or empty | |
 | `no_home` | any command that reads the user config, when there is no home directory to expand `~` (set `REPO_KIT_CONFIG` and `worktree_root`) | |
 | `foreign_path` | any command that reads the user config, when `worktree_root` is a Windows path on Linux or macOS | |
+| `schema_version`, `bad_toml`, `unknown_key`, `bad_type`, `bad_id`, `duplicate_id` | `tasks *`, on the task file |
+| `unknown_phase`, `duplicate_phase_order` | `tasks *`, on the task file; `unknown_phase` also for `tasks list --phase` |
+| `unknown_dependency`, `self_dependency`, `dependency_cycle` | `tasks *`, on the task file |
+| `missing_acceptance`, `blocked_reason`, `bad_path` | `tasks *`, on the task file |
+| `task_file_missing` | `tasks *`, when `[tasks].file` names a file that isn't there |
+| `unknown_task` | `tasks show` |
+| `shipped_not_marked`, `path_missing`, `depends_on_dropped` | `tasks *`, as warnings in `result.warnings`, never in `errors` |
 | `repo_unusable` | `fleet list` (one per repo that isn't its checkout) | |
 | `git_missing`, `gh_missing`, `bash_missing`, `fetch_failed`, `remote_unreachable` | any (exit 3) | |
 | `refused` | a refusal that has no code of its own yet | |
@@ -102,7 +118,7 @@ rk's writes to a repo's shared Git state take `<git-common-dir>/rk.lock`, so sev
 A caller that can't get it waits up to `RK_LOCK_TIMEOUT` seconds (default 120; `0` refuses at once), prints
 `waiting for <holder>...` to stderr after a second, then fails with `repo_locked` (exit 1). The error names the holder
 (command, pid, host, start time). It is safe to retry on that code. Reads (`wt list`, `status`, `doctor`,
-`sync --check`, `fleet list|doctor|sync`) never take the lock. See
+`sync --check`, `fleet list|doctor|sync`, `tasks *`) never take the lock. See
 [worktrees.md](worktrees.md#running-agents-in-parallel).
 
 ## Unattended mode

@@ -48,6 +48,10 @@ setup = ["uv venv", "uv pip install -e .[dev]"]
 check = "./scripts/check.sh"
 env_dirs = [".venv"]
 
+[tasks]
+file = "tasks.toml"               # the task file: a plain relative path from the repo root
+render = ""                       # "" = none; else a Markdown view of it, such as "TODO.md" (coming in part 2)
+
 [extras]
 use_local_gth = true
 gth_packages = ["greentechhub-core", "greentechhub-fastapi"]
@@ -66,8 +70,19 @@ gth_packages = ["greentechhub-core", "greentechhub-fastapi"]
 | `[rulesets]` | The dev and main rulesets: `require_signatures` adds the signed-commits rule ([rulesets.md](rulesets.md)), and `doctor` checks that git here signs |
 | `[update_prs]` | `update-prs` ([pr-updates.md](pr-updates.md)) |
 | `[worktree]` | `wt start` (`setup`), `wt sync` (`check`), `wt done` (`env_dirs`) ([worktrees.md](worktrees.md)) |
+| `[tasks]` | `rk tasks` reads `file`; `render` is validated now and written by `rk tasks render` in part 2 ([tasks.md](tasks.md)) |
 | `[extras]` | Opt-in templates. `use_local_gth` is accepted, but adds nothing until the `use-local-gth` extra is built (a Future item) |
 | `[overrides]` | Per-file ownership changes. A file set to `unmanaged` is left alone; `doctor` warns about each one |
+
+### `[tasks]`
+
+| Key | |
+|---|---|
+| `file` | The task file, default `tasks.toml`. A plain relative path from the repo root: no `..`, absolute path, pattern or `:`, and not `.git` (the rule `[worktree].env_dirs` uses) |
+| `render` | A file rk keeps in sync with the task file; `""` (the default) means none. The same path rule, and it can't be the task file, `CHANGELOG.md` or `.repo-kit.toml`. Validated now, written in part 2 |
+
+With no `[tasks]` table and no file, `rk tasks` reports "no task file" and exits 0. A `[tasks]` table that points at
+a missing file is an error (`task_file_missing`). See [tasks.md](tasks.md).
 
 ### `[project].extra_files`
 
