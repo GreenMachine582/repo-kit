@@ -21,6 +21,8 @@ ADMIN_ROLE = 5
 ACTIONS_APP_ID = 15368
 
 PREFIX = "repo-kit: "
+# Required next to `REQUIRED_CHECKS`, but only when `.repo-kit.toml` has a `[tasks]` table.
+TASKS_CHECK = "pr-checks / tasks"
 
 # The `pull_request` rule parameters rk sets. GitHub returns more; those aren't compared.
 _PR_PARAMS: dict[str, Any] = {
@@ -42,6 +44,8 @@ def _branch_ruleset(
     config: RepoConfig, branch: str, bypass: list[dict[str, Any]]
 ) -> dict[str, Any]:
     required = [*REQUIRED_CHECKS, *config.checks.required]
+    if config.tasks_set:
+        required.insert(len(REQUIRED_CHECKS), TASKS_CHECK)  # only a repo with a `[tasks]` table
     rules: list[dict[str, Any]] = [
         {"type": "deletion"},
         {"type": "non_fast_forward"},

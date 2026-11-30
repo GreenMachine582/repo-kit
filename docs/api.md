@@ -21,13 +21,17 @@ exit-code contract. Nothing needs scraping from text.
 | `rk tasks list --json` | [tasks-list.json](../src/repo_kit/schemas/tasks-list.json) |
 | `rk tasks show <id> --json` | [tasks-show.json](../src/repo_kit/schemas/tasks-show.json) |
 | `rk tasks next --json` | [tasks-next.json](../src/repo_kit/schemas/tasks-next.json) |
+| `rk tasks render [--check] --json` | [tasks-render.json](../src/repo_kit/schemas/tasks-render.json) |
 
-`wt start`'s `result` has `branch`, `path`, `base` and `start_point`, plus `existed` (true when `--if-missing` returned
+`wt start`'s `result` has `branch`, `task` (the id when started with `--task`, else null), `path`, `base` and
+`start_point`, plus `existed` (true when `--if-missing` returned
 a worktree that was already there), `setup` (`ran`, `skipped` or `already_done`) and `setup_left`
 (`{"changed": [...], "ignored": [...]}`: files setup left that would make `wt sync` or `wt done` refuse; both empty
 when the tree is clean).
 
-Every `rk tasks` command reads and never writes, so unattended mode changes nothing for it. Each puts validation
+Every `rk tasks` command reads, except `render`, which writes only the tasks block of the `[tasks].render` file (under
+the write lock, with its `Changed:` list as `changed`; `--check` writes nothing). Unattended mode changes nothing for
+any of them. Each puts validation
 problems in `errors[]`, and warnings in `result.warnings[]` (`code` and `message`, with no `override`). A task file
 with errors makes every `rk tasks` command exit 1 with `ok` false, and its `result` is only `file`, `present` and the
 warnings. A bad argument (`unknown_task`, or an unknown `--phase`) exits 1 with `result` null. See
@@ -93,7 +97,7 @@ The same codes apply without `--json`, where the message goes to stderr.
 | `unmerged` | `wt done` | `--allow-unmerged` |
 | `unpushed` | `wt done` | `--delete-unpushed` |
 | `ignored_files`, `env_dir_tracked`, `remove_failed` | `wt done` | |
-| `repo_locked` | any write: `wt start\|sync\|done`, `sync`, `upgrade`, `branches prune --apply`, `fleet upgrade` | wait longer: `RK_LOCK_TIMEOUT` |
+| `repo_locked` | any write: `wt start\|sync\|done`, `sync`, `upgrade`, `branches prune --apply`, `fleet upgrade`, `tasks render` | wait longer: `RK_LOCK_TIMEOUT` |
 | `bad_lock_timeout` | any write, when `RK_LOCK_TIMEOUT` isn't a number | |
 | `unattended_override` | `wt done`, when unattended and `--allow-unmerged`, `--discard-changes` or `--delete-unpushed` is given | |
 | `person_only` | `github apply`, `configure`, `bootstrap`, `secrets *`, `fleet configure`, when unattended | |
@@ -106,7 +110,11 @@ The same codes apply without `--json`, where the message goes to stderr.
 | `unknown_dependency`, `self_dependency`, `dependency_cycle` | `tasks *`, on the task file |
 | `missing_acceptance`, `blocked_reason`, `bad_path` | `tasks *`, on the task file |
 | `task_file_missing` | `tasks *`, when `[tasks].file` names a file that isn't there |
-| `unknown_task` | `tasks show` |
+| `unknown_task` | `tasks show`, `wt start --task` |
+| `render_no_markers` | `tasks render` and `tasks check`, when the `[tasks].render` file exists without the tasks block (or with broken markers): nothing is written |
+| `render_out_of_sync` | `tasks render --check` and `tasks check`, when the `[tasks].render` file differs from the task file |
+| `task_not_ready` | `wt start --task`, when the task's derived state isn't `ready` (the message names it) |
+| `usage` | `wt start`, from the library, when a branch and a task are both given or neither. On the command line it is a usage error (exit 2) |
 | `shipped_not_marked`, `path_missing`, `depends_on_dropped` | `tasks *`, as warnings in `result.warnings`, never in `errors` |
 | `repo_unusable` | `fleet list` (one per repo that isn't its checkout) | |
 | `git_missing`, `gh_missing`, `bash_missing`, `fetch_failed`, `remote_unreachable` | any (exit 3) | |
@@ -119,7 +127,7 @@ rk's writes to a repo's shared Git state take `<git-common-dir>/rk.lock`, so sev
 A caller that can't get it waits up to `RK_LOCK_TIMEOUT` seconds (default 120; `0` refuses at once), prints
 `waiting for <holder>...` to stderr after a second, then fails with `repo_locked` (exit 1). The error names the holder
 (command, pid, host, start time). It is safe to retry on that code. Reads (`wt list`, `status`, `doctor`,
-`sync --check`, `fleet list|doctor|sync`, `tasks *`) never take the lock. See
+`sync --check`, `fleet list|doctor|sync`, `tasks *` except a `tasks render` write) never take the lock. See
 [worktrees.md](worktrees.md#running-agents-in-parallel).
 
 ## Unattended mode

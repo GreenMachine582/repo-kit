@@ -36,6 +36,7 @@ from repo_kit.files import (
     templates_root,
     with_block,
 )
+from repo_kit.rulesets import TASKS_CHECK
 
 VARS = {"version": "1.2.3", "repo": "demo"}
 
@@ -291,7 +292,8 @@ def test_the_required_check_names_match_the_workflows():
         encoding="utf-8"
     )
     names = tuple(f"{outer} / {inner}" for outer in job_ids(caller) for inner in job_ids(reusable))
-    assert names == REQUIRED_CHECKS
+    # `tasks` is a job of every caller, but only a repo with a `[tasks]` table requires it.
+    assert names == (*REQUIRED_CHECKS, TASKS_CHECK)
 
 
 def test_the_release_please_config_is_json_for_this_project():

@@ -116,3 +116,43 @@ jobs:
             echo "Run \`rk sync\` (or \`rk upgrade\`) and commit the result. See repo-kit's docs/troubleshooting.md." >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
+
+  tasks:
+    name: tasks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      # The PR merged into its base, like managed-files. With no task file the job prints "no task file" and
+      # passes; the ruleset requires it only for a repo whose `.repo-kit.toml` has a `[tasks]` table.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: repo
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: GreenMachine582/repo-kit
+          ref: ${{ inputs.ref }}
+          path: repo-kit
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: The task file is valid
+        working-directory: repo
+        env:
+          PYTHONPATH: ${{ github.workspace }}/repo-kit/src
+        run: |
+          if ! python -P -m repo_kit tasks check --offline; then
+            echo "Fix the task file errors listed in the log above. See repo-kit's docs/tasks.md." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+      - name: The rendered file matches the task file
+        working-directory: repo
+        env:
+          PYTHONPATH: ${{ github.workspace }}/repo-kit/src
+        run: |
+          if ! python -P -m repo_kit tasks render --check; then
+            echo "Run \`rk tasks render\` and commit the result. See repo-kit's docs/tasks.md." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi

@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "rk/1/tasks-render",
+  "title": "result of rk tasks render",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "file",
+    "present",
+    "warnings",
+    "render",
+    "state",
+    "diff"
+  ],
+  "properties": {
+    "file": {
+      "type": "string"
+    },
+    "present": {
+      "type": "boolean"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/warning"
+      }
+    },
+    "render": {
+      "description": "the file the tasks block is written to; empty when [tasks].render isn't set or there is no task file",
+      "type": "string"
+    },
+    "state": {
+      "description": "created or updated: the file was (or, with --check, would be) written; in_sync: nothing to do; disabled: nothing to render",
+      "enum": [
+        "created",
+        "updated",
+        "in_sync",
+        "disabled"
+      ]
+    },
+    "diff": {
+      "description": "with --check, a unified diff of what render would change; otherwise empty",
+      "type": "string"
+    }
+  },
+  "$defs": {
+    "warning": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "message"
+      ],
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}
