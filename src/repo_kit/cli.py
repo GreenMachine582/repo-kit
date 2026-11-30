@@ -362,6 +362,69 @@ def _add_fleet(sub: SubParsers) -> None:
     upgrade.set_defaults(handler=_fleet("upgrade"))
 
 
+def _tasks(action: str) -> Handler:
+    def handler(args: argparse.Namespace) -> int:
+        from repo_kit import tasks
+
+        cwd = Path.cwd()
+        if action == "check":
+            return tasks.run_check(cwd, args.json, args.offline)
+        if action == "list":
+            return tasks.run_list(
+                cwd, args.json, args.offline, args.status, args.owner, args.phase, args.ready
+            )
+        if action == "show":
+            return tasks.run_show(cwd, args.id, args.json, args.offline)
+        return tasks.run_next(cwd, args.owner, args.json, args.offline)
+
+    return handler
+
+
+def _add_tasks(sub: SubParsers) -> None:
+    from repo_kit.tasks import OWNERS, STATES, STATUSES
+
+    tasks = sub.add_parser("tasks", help="the task file (tasks.toml): check, list, show, next")
+    tasks_sub = tasks.add_subparsers(dest="tasks_command", required=True, metavar="<command>")
+    offline = argparse.ArgumentParser(add_help=False)
+    offline.add_argument(
+        "--offline", action="store_true", help="don't ask GitHub: PR-based states show `?`"
+    )
+
+    tasks_sub.add_parser(
+        "check", parents=[JSON_FLAG, offline], help="validate the task file (read-only)"
+    ).set_defaults(handler=_tasks("check"))
+
+    listing = tasks_sub.add_parser(
+        "list", parents=[JSON_FLAG, offline], help="every task with its derived state"
+    )
+    listing.add_argument(
+        "--status",
+        choices=sorted({*STATUSES, *STATES}),
+        help="only tasks with this stored status or derived state",
+    )
+    listing.add_argument("--owner", choices=OWNERS, help="only this owner (`lead` includes `any`)")
+    listing.add_argument("--phase", metavar="KEY", help="only this phase")
+    listing.add_argument("--ready", action="store_true", help="only ready tasks")
+    listing.set_defaults(handler=_tasks("list"))
+
+    show = tasks_sub.add_parser(
+        "show", parents=[JSON_FLAG, offline], help="one task, its dependencies and its state"
+    )
+    show.add_argument("id", help="the task's id")
+    show.set_defaults(handler=_tasks("show"))
+
+    nxt = tasks_sub.add_parser(
+        "next", parents=[JSON_FLAG, offline], help="the one ready task to start next"
+    )
+    nxt.add_argument(
+        "--owner",
+        choices=OWNERS,
+        default="lead",
+        help="who can take it (default lead, which includes `any`)",
+    )
+    nxt.set_defaults(handler=_tasks("next"))
+
+
 def _add_worktree(sub: SubParsers) -> None:
     wt = sub.add_parser("wt", help="one branch = one worktree = one Claude session")
     wt_sub = wt.add_subparsers(dest="wt_command", required=True, metavar="<command>")
@@ -570,6 +633,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_pr_side(sub)
     _add_setup_side(sub)
     _add_fleet(sub)
+    _add_tasks(sub)
     return parser
 
 

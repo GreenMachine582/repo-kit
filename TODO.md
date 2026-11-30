@@ -27,19 +27,6 @@ v0.9.0 had to be published by hand first
 - **Worktrees**
   - [ ] **(you)** Claude starts directly in one
 
-## Phase 3: GTH repos (`dev-main`, migrating)
-
-Done when `doctor` is all-OK in each, one release is cut per repo through the new `release.yml`, and a FastAPI
-worktree links a Core worktree.
-
-The steps are in [docs/adoption.md](docs/adoption.md#gth-repos). By 2026-11-19 all three were adopted, with
-`configure` and `github apply` run and the old files deleted: core (core#98, #99), fastapi (#114, #115) and ui
-(#153, #154).
-
-- [ ] **(lead)** One release of each through the new `release.yml`, after checking for an unpublished release PR
-- [ ] **(lead)** Add each to `[fleet.repos]`; `rk fleet doctor` is all-OK
-- [ ] **(lead)** A FastAPI worktree links a Core worktree (`GTH_CORE_PATH`)
-
 ## Phase 4: remaining repos
 
 Done when each has had one `bootstrap`.
@@ -58,16 +45,20 @@ Shipped: `wt start --if-missing`, and a warning when setup leaves a dirty tree.
 
 ### 0.6
 Done when `rk fleet doctor` is all OK from the MC container.
-- [ ] **(lead)** Phases 2 and 3 finished
-- [ ] **(you)** Run `rk github apply` on repo-kit, so `test (container)` is required
+- [ ] **(lead)** Phase 2 finished
 - [ ] **(you)** Run `rk fleet doctor` from the MC container once it exists: 0.6's exit test
 
 ### 0.7
 Done when every command MC calls has `--json` on the envelope.
-- [ ] **(lead)** Plugin `next-task` and `open-pr`, with a `[plugin]` table; each skill states its unattended behaviour
-  (moved from Future)
-- [ ] **(lead)** `next-task` reads a structured TOML task file validated by rk (stdlib `tomllib`, unknown keys are
-  errors), not `TODO.md` prose: define the format and the `rk` validation
+- [ ] **(lead)** Tasks part 2: `rk tasks render`, the `pr-checks` `tasks` job, `wt start --task` with the
+  `--if-missing` rule, and converting repo-kit's `TODO.md` ([docs/tasks.md](docs/tasks.md))
+- [ ] **(lead)** Plugin `next-task` and `open-pr`, with a `[plugin]` table, built on `rk tasks next --json`; each skill
+  states its unattended behaviour (moved from Future)
+- [ ] **(lead)** A `wt publish` spike: check whether a custom author keeps the signature, and how symlinks, file modes,
+  deletions and large binaries go through the Git Data API
+- [ ] **(lead)** `rk wt publish`: re-create local commits through the Git Data API, advance the remote fast-forward
+  only, check the tree matches, and move the local branch. Never `--force`. MC passes the App installation token as
+  `GH_TOKEN`; rk mints nothing.
 - [ ] **(lead)** `--json` on `sync --check`, `github diff`, `branches prune`, `check *` and `fleet doctor|sync|upgrade`;
   move `doctor` and `status` onto the envelope
 
@@ -83,17 +74,20 @@ Done when the API is frozen and MC's own repos are managed by rk.
 ### Decided (2026-11-30)
 - Workers never get push credentials; MC calls `wt sync` only on the Commander's approval (goes in
   `docs/containers.md`, 0.5/0.6).
-- **(you) Still open: commit signing for agent commits.** Recommendation: workers hold no signing key; commits are
-  published through a GitHub App via the API, which GitHub signs, so they show Verified and pass the signed-commits
-  rule. Plain unsigned commits would be blocked from merging, since a merge commit doesn't sign the PR's own commits.
-  Letting MC approve PRs later is an MC policy item, outside rk (rk's bot still never merges).
+- Commit signing for agent commits: workers hold no signing key. `rk wt publish` publishes their commits through the
+  GitHub API as an App, which GitHub signs, so they show Verified and pass the signed-commits rule. MC mints the App
+  token. Plain unsigned commits would be blocked from merging, since a merge commit doesn't sign the PR's own commits.
+- Letting MC approve PRs later is an MC policy item, outside rk (rk's bot still never merges).
 
 ## 🔭 Future
 
 Registered, not planned. Each is picked up on its own, after Phase 4.
 
 - **`use-local-gth` extra:** a managed `scripts/use-local-gth.sh` for GTH consumers, enabled by
-  `[extras].use_local_gth`. Until then each GTH repo keeps its own copy.
+  `[extras].use_local_gth`. Until then each GTH repo keeps its own copy. The copies can't find core's tool from an rk
+  worktree (greentechhub-fastapi#119, greentechhub-ui#158), and core's `local_gth.py` needs pip, which uv venvs
+  lack (greentechhub-core#102): fix these when the extra is built.
+- **Issue → task import (one-way)**, if outside reporters appear.
 - **Key validation in `rk configure`:** confirm the key and installation before storing, if a stdlib-only way to sign
   the App's JWT turns up.
 - **`main-only` profile**, if a repo ever needs a trunk-only flow: ruleset builder and templates without `dev` or

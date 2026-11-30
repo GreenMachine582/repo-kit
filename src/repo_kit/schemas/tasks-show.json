@@ -1,0 +1,280 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "rk/1/tasks-show",
+  "title": "result of rk tasks show",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "file",
+    "present",
+    "warnings",
+    "prs_known",
+    "note",
+    "task",
+    "dependencies"
+  ],
+  "properties": {
+    "file": {
+      "type": "string"
+    },
+    "present": {
+      "type": "boolean"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/warning"
+      }
+    },
+    "prs_known": {
+      "type": "boolean"
+    },
+    "note": {
+      "type": "string"
+    },
+    "task": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/task"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "dependencies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "title",
+          "status",
+          "state"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "blocked",
+              "done",
+              "dropped"
+            ]
+          },
+          "state": {
+            "enum": [
+              "ready",
+              "waiting",
+              "parked",
+              "in_progress",
+              "shipped",
+              "blocked",
+              "done",
+              "dropped"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "warning": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "message"
+      ],
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "pr": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "number",
+        "state"
+      ],
+      "properties": {
+        "number": {
+          "type": "integer"
+        },
+        "state": {
+          "enum": [
+            "open",
+            "draft",
+            "merged",
+            "closed"
+          ]
+        }
+      }
+    },
+    "task": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title",
+        "type",
+        "phase",
+        "owner",
+        "priority",
+        "status",
+        "blocked_reason",
+        "size",
+        "depends_on",
+        "issue",
+        "paths",
+        "summary",
+        "acceptance",
+        "meta",
+        "branch",
+        "state",
+        "waiting_on",
+        "pr_known",
+        "claim"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        },
+        "phase": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "owner": {
+          "enum": [
+            "lead",
+            "you",
+            "any"
+          ]
+        },
+        "priority": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4
+        },
+        "status": {
+          "enum": [
+            "open",
+            "blocked",
+            "done",
+            "dropped"
+          ]
+        },
+        "blocked_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "size": {
+          "enum": [
+            "s",
+            "m",
+            "l",
+            null
+          ]
+        },
+        "depends_on": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "issue": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "summary": {
+          "type": "string"
+        },
+        "acceptance": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "meta": {
+          "type": "object"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "ready",
+            "waiting",
+            "parked",
+            "in_progress",
+            "shipped",
+            "blocked",
+            "done",
+            "dropped"
+          ]
+        },
+        "waiting_on": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "pr_known": {
+          "type": "boolean"
+        },
+        "claim": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "local",
+            "remote",
+            "pr"
+          ],
+          "properties": {
+            "local": {
+              "type": "boolean"
+            },
+            "remote": {
+              "type": "boolean"
+            },
+            "pr": {
+              "$ref": "#/$defs/pr"
+            }
+          }
+        }
+      }
+    }
+  }
+}
