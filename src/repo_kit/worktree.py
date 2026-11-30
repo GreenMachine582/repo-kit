@@ -21,7 +21,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from repo_kit import git, lock
+from repo_kit import git, lock, unattended
 from repo_kit.checks import TYPES
 from repo_kit.config import (
     RepoConfig,
@@ -182,16 +182,17 @@ class Context:
 def _run_configured(command: str, cwd: Path, what: str, to_stderr: bool = False) -> None:
     args = command_args(command)
     name = f"{what}_failed"
+    stdin = subprocess.DEVNULL if unattended.enabled() else None
     try:
         if to_stderr:
             piped = subprocess.run(
-                args, cwd=cwd, stdout=subprocess.PIPE, text=True, errors="replace"
+                args, cwd=cwd, stdin=stdin, stdout=subprocess.PIPE, text=True, errors="replace"
             )
             sys.stderr.write(piped.stdout)
             sys.stderr.flush()
             code = piped.returncode
         else:
-            code = subprocess.run(args, cwd=cwd).returncode
+            code = subprocess.run(args, cwd=cwd, stdin=stdin).returncode
     except FileNotFoundError:
         raise RkError(f"{what} `{command}`: {args[0]} not found on PATH", code=name) from None
     if code != 0:

@@ -21,7 +21,7 @@ every repo shares. Design details are in [docs/](docs/); open work and phases ar
 6. **Every write is safe to re-run**: it checks tool versions and the remote, backs up what it replaces, and ends with
    a list of exactly what changed.
 7. **`wt done` overrides (`--allow-unmerged`, `--discard-changes`, `--delete-unpushed`) are never used unasked**, by
-   rk's own skills or by you.
+   rk's own skills or by you, and with `RK_UNATTENDED` set, rk rejects them.
 
 ## Design rules
 

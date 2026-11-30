@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 import repo_kit
-from repo_kit import files, git, lock
+from repo_kit import files, git, lock, unattended
 from repo_kit.config import (
     REPO_CONFIG_NAME,
     ProjectConfig,
@@ -412,7 +412,12 @@ def retarget_prs(
 
 
 def ask(question: str) -> bool:
-    """Yes only when a person types it: with no terminal to ask on, the answer is no."""
+    """Yes only when a person types it: with no terminal to ask on, the answer is no.
+
+    Unattended, nobody can answer: refuse with `needs_person` instead of a silent no.
+    """
+    if unattended.enabled():
+        raise RkError(f"{question} Needs a person to answer.", code="needs_person")
     if not sys.stdin.isatty():
         print(f"{question} Not asked: there is no terminal to answer on.")
         return False
