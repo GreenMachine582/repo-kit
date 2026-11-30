@@ -56,13 +56,19 @@ def _wt_run(ctx: worktree.Context, action: str, args: argparse.Namespace) -> dic
 
     if action == "start":
         started = worktree.start_worktree(
-            ctx, args.branch, args.from_branch, args.link, args.no_setup
+            ctx, args.branch, args.from_branch, args.link, args.no_setup, args.if_missing
         )
         return {
             "branch": started.branch,
             "path": str(started.path),
             "base": started.base,
             "start_point": started.start_point,
+            "existed": started.existed,
+            "setup": started.setup,
+            "setup_left": {
+                "changed": list(started.setup_changed),
+                "ignored": list(started.setup_ignored),
+            },
         }
     if action == "sync":
         synced = worktree.sync(ctx, args.branch)
@@ -378,6 +384,11 @@ def _add_worktree(sub: SubParsers) -> None:
         help="use a local worktree of a GTH package (repeatable)",
     )
     start.add_argument("--no-setup", action="store_true", help="skip [worktree].setup")
+    start.add_argument(
+        "--if-missing",
+        action="store_true",
+        help="if this branch's worktree already exists, return it instead of refusing",
+    )
     start.set_defaults(handler=_wt_handler("start"))
 
     sync = wt_sub.add_parser(
