@@ -1,0 +1,961 @@
+"""`tasks.toml` and `rk tasks`: parse, validate, derive state, report. See docs/tasks.md.
+
+The file says what a task *is*; git and GitHub say what is *happening* to it, and that is worked
+out on every run (reconcile, don't replay). This module only reads: rk never writes the task file.
+
+Four parts: parse and validate (pure, every problem at once), derive state (git, then PRs behind the
+`GitHub` protocol), pick the next task, and the `run_*` entry points the CLI calls.
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+import tomllib
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from repo_kit import git, output
+from repo_kit.checks import TYPES
+from repo_kit.config import (
+    TasksConfig,
+    has_repo_config_table,
+    load_repo_config,
+    plain_relative_path,
+)
+from repo_kit.errors import Problem, RkError
+from repo_kit.github import GhCliGitHub, GitHub, NoGitHub, PullRequest
+from repo_kit.worktree import pr_state, validate_branch
+
+SCHEMA_VERSION = 1
+RK_TASK_KEY = "rkTask"  # git config branch.<name>.rkTask: the task a branch was started for
+
+ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$")
+# A phase key is the same slug, but may be shorter (`p2`), as the spec's examples are.
+PHASE_KEY_PATTERN = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$")
+TITLE_MAX = 72
+OWNERS = ("lead", "you", "any")
+STATUSES = ("open", "blocked", "done", "dropped")
+SIZES = ("s", "m", "l")
+PRIORITIES = (1, 4)  # lowest and highest number allowed: 1 is the highest priority
+
+# Derived states: the stored statuses, plus what git and GitHub add for an open task.
+STATES = ("ready", "waiting", "parked", "in_progress", "shipped", "blocked", "done", "dropped")
+
+_TOP_KEYS = ("schema", "phases", "tasks")
+_PHASE_KEYS = ("title", "order", "done_when", "parked")
+_TASK_KEYS = (
+    "id",
+    "title",
+    "type",
+    "phase",
+    "owner",
+    "priority",
+    "status",
+    "blocked_reason",
+    "size",
+    "depends_on",
+    "issue",
+    "paths",
+    "summary",
+    "acceptance",
+    "meta",
+)
+
+
+# --- the file as data ------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Phase:
+    key: str
+    title: str
+    order: int
+    done_when: str = ""
+    parked: bool = False
+
+
+@dataclass(frozen=True)
+class Task:
+    id: str
+    title: str
+    type: str
+    index: int  # position in the file: the last tie-break for `next`
+    phase: str | None = None
+    owner: str = "any"
+    priority: int = 3
+    status: str = "open"
+    blocked_reason: str = ""
+    size: str | None = None
+    depends_on: tuple[str, ...] = ()
+    issue: int = 0
+    paths: tuple[str, ...] = ()
+    summary: str = ""
+    acceptance: tuple[str, ...] = ()
+    meta: Mapping[str, Any] = field(default_factory=dict)
+
+    @property
+    def branch(self) -> str:
+        """The branch this task is worked on, `<type>/<id>`."""
+        return f"{self.type}/{self.id}"
+
+
+@dataclass(frozen=True)
+class TaskFile:
+    phases: Mapping[str, Phase]
+    tasks: tuple[Task, ...]
+
+    def by_id(self) -> dict[str, Task]:
+        return {t.id: t for t in self.tasks}
+
+
+@dataclass(frozen=True)
+class Warn:
+    """A warning: the same shape as an error, with no override. `task` is the id it is about."""
+
+    code: str
+    message: str
+    task: str | None = None
+
+    def as_dict(self) -> dict[str, str]:
+        return {"code": self.code, "message": self.message}
+
+
+@dataclass(frozen=True)
+class Validation:
+    """What validating a task file found. `file` is set only when there are no errors."""
+
+    file: TaskFile | None
+    errors: tuple[Problem, ...]
+    warnings: tuple[Warn, ...]
+
+
+# --- validation (pure) -----------------------------------------------------------------------
+
+
+class _Checker:
+    """Collects every problem under `source`, naming each by its key path."""
+
+    def __init__(self, source: str, exists: Callable[[str], bool] | None) -> None:
+        self.source = source
+        self.exists = exists
+        self.errors: list[Problem] = []
+        self.warnings: list[Warn] = []
+
+    def error(self, code: str, path: str, text: str) -> None:
+        self.errors.append(Problem(code, f"{self.source}: {path}: {text}"))
+
+    def warn(self, code: str, path: str, text: str, task: str | None) -> None:
+        self.warnings.append(Warn(code, f"{self.source}: {path}: {text}", task))
+
+    def unknown_keys(self, table: Mapping[str, Any], allowed: Sequence[str], path: str) -> None:
+        for key in table:
+            if key not in allowed:
+                where = f"{path}.{key}" if path else key
+                self.error("unknown_key", where, f"unknown key `{key}`")
+
+    def string(self, table: Mapping[str, Any], key: str, path: str) -> str | None:
+        """The string at `key`, or None when it is absent or the wrong type (an error)."""
+        if key not in table:
+            return None
+        value = table[key]
+        if not isinstance(value, str):
+            self.error("bad_type", f"{path}.{key}", f"must be a string, got {value!r}")
+            return None
+        return value
+
+    def integer(self, table: Mapping[str, Any], key: str, path: str) -> int | None:
+        if key not in table:
+            return None
+        value = table[key]
+        if isinstance(value, bool) or not isinstance(value, int):
+            self.error("bad_type", f"{path}.{key}", f"must be an integer, got {value!r}")
+            return None
+        return value
+
+    def choice(
+        self, table: Mapping[str, Any], key: str, allowed: Sequence[str], path: str
+    ) -> str | None:
+        value = self.string(table, key, path)
+        if value is not None and value not in allowed:
+            self.error(
+                "bad_type", f"{path}.{key}", f"{value!r} must be one of {', '.join(allowed)}"
+            )
+            return None
+        return value
+
+    def string_list(self, table: Mapping[str, Any], key: str, path: str) -> list[str] | None:
+        if key not in table:
+            return None
+        value = table[key]
+        if not isinstance(value, list):
+            self.error("bad_type", f"{path}.{key}", f"must be a list of strings, got {value!r}")
+            return None
+        items: list[str] = []
+        for i, item in enumerate(value):
+            if isinstance(item, str):
+                items.append(item)
+            else:
+                self.error("bad_type", f"{path}.{key}[{i}]", f"must be a string, got {item!r}")
+        return items
+
+
+def _validate_phases(chk: _Checker, raw: object) -> dict[str, Phase]:
+    phases: dict[str, Phase] = {}
+    if raw is None:
+        return phases
+    if not isinstance(raw, dict):
+        chk.error("bad_type", "phases", "must be a table of phases")
+        return phases
+    seen_orders: dict[int, str] = {}
+    for key, table in raw.items():
+        path = f"phases.{key}"
+        if not PHASE_KEY_PATTERN.match(key):
+            chk.error("bad_id", path, f"phase key {key!r} must match {PHASE_KEY_PATTERN.pattern}")
+        if not isinstance(table, dict):
+            chk.error("bad_type", path, "must be a table")
+            continue
+        chk.unknown_keys(table, _PHASE_KEYS, path)
+        title = chk.string(table, "title", path)
+        if "title" not in table:
+            chk.error("bad_type", f"{path}.title", "is required")
+        order = chk.integer(table, "order", path)
+        if "order" not in table:
+            chk.error("bad_type", f"{path}.order", "is required")
+        done_when = chk.string(table, "done_when", path) or ""
+        parked = table.get("parked", False)
+        if not isinstance(parked, bool):
+            chk.error("bad_type", f"{path}.parked", f"must be true or false, got {parked!r}")
+            parked = False
+        if order is not None:
+            if order in seen_orders:
+                chk.error(
+                    "duplicate_phase_order",
+                    f"{path}.order",
+                    f"order {order} is already used by phase `{seen_orders[order]}`",
+                )
+            else:
+                seen_orders[order] = key
+        if title is not None and order is not None:
+            phases[key] = Phase(key, title, order, done_when, parked)
+    return phases
+
+
+def _check_title(chk: _Checker, title: str, path: str) -> None:
+    if not title.strip() or len(title) > TITLE_MAX:
+        chk.error("bad_type", path, f"must be 1 to {TITLE_MAX} characters, got {len(title)}")
+    elif "\n" in title or "\r" in title:
+        chk.error("bad_type", path, "must be one line")
+    elif title.rstrip().endswith("."):
+        chk.error("bad_type", path, "must not end with `.`")
+
+
+def _validate_task(
+    chk: _Checker, index: int, table: Mapping[str, Any], phases: Mapping[str, Phase]
+) -> Task | None:
+    path = f"tasks[{index}]"
+    before = len(chk.errors)
+    chk.unknown_keys(table, _TASK_KEYS, path)
+
+    task_id = chk.string(table, "id", path)
+    if "id" not in table:
+        chk.error("bad_id", f"{path}.id", "is required")
+    elif task_id is not None and not ID_PATTERN.match(task_id):
+        chk.error("bad_id", f"{path}.id", f"{task_id!r} must match {ID_PATTERN.pattern}")
+        task_id = None
+
+    title = chk.string(table, "title", path)
+    if "title" not in table:
+        chk.error("bad_type", f"{path}.title", "is required")
+    elif title is not None:
+        _check_title(chk, title, f"{path}.title")
+
+    kind = chk.choice(table, "type", TYPES, path)
+    if "type" not in table:
+        chk.error("bad_type", f"{path}.type", "is required")
+    if kind and task_id:
+        try:
+            validate_branch(f"{kind}/{task_id}")
+        except RkError as exc:
+            chk.error("bad_id", f"{path}.id", str(exc))
+
+    phase = chk.string(table, "phase", path)
+    if phase is not None and phase not in phases:
+        known = ", ".join(phases) or "none defined"
+        chk.error("unknown_phase", f"{path}.phase", f"{phase!r} is not a defined phase ({known})")
+    owner = chk.choice(table, "owner", OWNERS, path) or "any"
+    status = chk.choice(table, "status", STATUSES, path) or "open"
+    size = chk.choice(table, "size", SIZES, path)
+
+    priority = chk.integer(table, "priority", path)
+    if priority is not None and not PRIORITIES[0] <= priority <= PRIORITIES[1]:
+        chk.error("bad_type", f"{path}.priority", f"{priority} must be 1 to 4")
+        priority = None
+    issue = chk.integer(table, "issue", path)
+    if issue is not None and issue < 0:
+        chk.error("bad_type", f"{path}.issue", f"{issue} must be 0 or more")
+        issue = None
+
+    depends_on = chk.string_list(table, "depends_on", path) or []
+    blocked_reason = chk.string(table, "blocked_reason", path) or ""
+    if status == "blocked" and not depends_on and not blocked_reason.strip():
+        chk.error(
+            "blocked_reason",
+            f"{path}.blocked_reason",
+            "is required when a task is blocked and has no `depends_on`",
+        )
+    elif "blocked_reason" in table and (status != "blocked" or depends_on):
+        chk.error(
+            "blocked_reason",
+            f"{path}.blocked_reason",
+            "is only allowed on a blocked task with no `depends_on`",
+        )
+
+    paths = chk.string_list(table, "paths", path) or []
+    for i, entry in enumerate(paths):
+        if not plain_relative_path(entry):
+            chk.error(
+                "bad_path",
+                f"{path}.paths[{i}]",
+                f"{entry!r} must be a plain relative path: no `..`, absolute path or pattern",
+            )
+        elif chk.exists is not None and not chk.exists(entry):
+            chk.warn("path_missing", f"{path}.paths[{i}]", f"{entry!r} doesn't exist", task_id)
+
+    summary = chk.string(table, "summary", path) or ""
+    acceptance = chk.string_list(table, "acceptance", path)
+    if status == "open" and owner in ("lead", "any") and not acceptance:
+        chk.error(
+            "missing_acceptance",
+            f"{path}.acceptance",
+            "an open task owned by `lead` or `any` needs at least one acceptance line",
+        )
+    meta = table.get("meta", {})
+    if not isinstance(meta, dict):
+        chk.error("bad_type", f"{path}.meta", "must be a table")
+        meta = {}
+
+    if len(chk.errors) > before or kind is None or title is None or task_id is None:
+        return None
+    return Task(
+        id=task_id,
+        title=title,
+        type=kind,
+        index=index,
+        phase=phase,
+        owner=owner,
+        priority=priority or 3,
+        status=status,
+        blocked_reason=blocked_reason,
+        size=size,
+        depends_on=tuple(depends_on),
+        issue=issue or 0,
+        paths=tuple(paths),
+        summary=summary,
+        acceptance=tuple(acceptance or ()),
+        meta=dict(meta),
+    )
+
+
+def find_cycle(graph: Mapping[str, Sequence[str]]) -> list[str] | None:
+    """One dependency cycle in `graph` (id -> ids), as `[a, b, a]`, or None. Visits ids in the
+    order given, so the report is stable."""
+    done: set[str] = set()
+
+    def visit(node: str, stack: list[str]) -> list[str] | None:
+        if node in stack:
+            return [*stack[stack.index(node) :], node]
+        if node in done:
+            return None
+        for dep in graph.get(node, ()):
+            if dep in graph and dep != node:
+                found = visit(dep, [*stack, node])
+                if found:
+                    return found
+        done.add(node)
+        return None
+
+    for start in graph:
+        found = visit(start, [])
+        if found:
+            return found
+    return None
+
+
+def _check_dependencies(chk: _Checker, raw_tasks: list[tuple[int, Mapping[str, Any]]]) -> None:
+    """Dependency errors need every id, so they run after each task has been read."""
+    ids: dict[str, str] = {}  # id -> status
+    for _, table in raw_tasks:
+        task_id = table.get("id")
+        if isinstance(task_id, str) and task_id not in ids:
+            status = table.get("status", "open")
+            ids[task_id] = status if isinstance(status, str) else "open"
+    graph: dict[str, list[str]] = {}
+    where: dict[tuple[str, str], str] = {}  # (task, dep) -> key path
+    for index, table in raw_tasks:
+        task_id = table.get("id")
+        deps = table.get("depends_on")
+        if not isinstance(task_id, str) or not isinstance(deps, list) or task_id in graph:
+            continue
+        graph[task_id] = []
+        for j, dep in enumerate(deps):
+            if not isinstance(dep, str):
+                continue
+            path = f"tasks[{index}].depends_on[{j}]"
+            where[(task_id, dep)] = path
+            if dep == task_id:
+                chk.error("self_dependency", path, f"`{task_id}` depends on itself")
+            elif dep not in ids:
+                chk.error("unknown_dependency", path, f"no task has the id {dep!r}")
+            else:
+                graph[task_id].append(dep)
+                if ids[dep] == "dropped" and ids[task_id] in ("open", "blocked"):
+                    chk.warn(
+                        "depends_on_dropped", path, f"`{dep}` was dropped: drop this link", task_id
+                    )
+    for node in list(graph):
+        graph.setdefault(node, [])
+    cycle = find_cycle(graph)
+    if cycle:
+        path = where.get((cycle[-2], cycle[-1]), f"tasks.{cycle[0]}")
+        chk.error("dependency_cycle", path, "dependency cycle: " + " -> ".join(cycle))
+
+
+def validate(
+    data: Mapping[str, Any], source: str, exists: Callable[[str], bool] | None = None
+) -> Validation:
+    """Check parsed `tasks.toml` data. Returns every problem at once, with its code and key path.
+    `exists(path)` answers whether a `paths` entry is there; None skips that warning."""
+    chk = _Checker(source, exists)
+    schema = data.get("schema")
+    if isinstance(schema, bool) or not isinstance(schema, int):
+        chk.error("schema_version", "schema", f"must be {SCHEMA_VERSION}, got {schema!r}")
+        return Validation(None, tuple(chk.errors), ())
+    if schema > SCHEMA_VERSION:
+        chk.error(
+            "schema_version",
+            "schema",
+            f"schema {schema} is newer than this rk reads ({SCHEMA_VERSION}): upgrade rk",
+        )
+        return Validation(None, tuple(chk.errors), ())
+    if schema != SCHEMA_VERSION:
+        chk.error("schema_version", "schema", f"must be {SCHEMA_VERSION}, got {schema}")
+        return Validation(None, tuple(chk.errors), ())
+
+    chk.unknown_keys(data, _TOP_KEYS, "")
+    phases = _validate_phases(chk, data.get("phases"))
+
+    raw = data.get("tasks", [])
+    tasks: list[Task] = []
+    if not isinstance(raw, list) or not all(isinstance(t, dict) for t in raw):
+        chk.error("bad_type", "tasks", "must be an array of tables, `[[tasks]]`")
+    else:
+        seen: set[str] = set()
+        for index, table in enumerate(raw):
+            task = _validate_task(chk, index, table, phases)
+            task_id = table.get("id")
+            if isinstance(task_id, str) and ID_PATTERN.match(task_id):
+                if task_id in seen:
+                    chk.error("duplicate_id", f"tasks[{index}].id", f"id {task_id!r} is used twice")
+                    task = None
+                seen.add(task_id)
+            if task is not None:
+                tasks.append(task)
+        _check_dependencies(chk, list(enumerate(raw)))
+
+    if chk.errors:
+        return Validation(None, tuple(chk.errors), tuple(chk.warnings))
+    return Validation(TaskFile(phases, tuple(tasks)), (), tuple(chk.warnings))
+
+
+def parse_text(text: str, source: str, exists: Callable[[str], bool] | None = None) -> Validation:
+    """Parse and validate `tasks.toml` text. A syntax error is a `bad_toml` error."""
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as exc:
+        return Validation(None, (Problem("bad_toml", f"{source}: {exc}"),), ())
+    return validate(data, source, exists)
+
+
+# --- derived state ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Claim:
+    """What git and GitHub show about one task's branch."""
+
+    local: bool = False
+    remote: bool = False
+    pr: PullRequest | None = None  # the open PR, else the merged one
+    pr_known: bool = True  # False: the PR lookup wasn't possible (offline, no GitHub, error)
+
+
+def derive_state(task: Task, file: TaskFile, claim: Claim) -> str:
+    """The task's derived state (docs/tasks.md): stored status, then claims, then dependencies."""
+    if task.status != "open":
+        return task.status
+    pr = claim.pr
+    if pr is not None and pr.state == "open":
+        return "in_progress"
+    if pr is not None and pr.merged:
+        return "shipped"
+    if claim.local or claim.remote:
+        return "in_progress"
+    by_id = file.by_id()
+    if any(by_id[d].status not in ("done", "dropped") for d in task.depends_on):
+        return "waiting"
+    if task.phase and file.phases[task.phase].parked:
+        return "parked"
+    return "ready"
+
+
+def waiting_on(task: Task, file: TaskFile) -> list[str]:
+    by_id = file.by_id()
+    return [d for d in task.depends_on if by_id[d].status not in ("done", "dropped")]
+
+
+def _rk_task_branches(root: Path) -> dict[str, list[str]]:
+    """Task id -> the local branches whose `branch.<name>.rkTask` names it."""
+    proc = git.run(["config", "--get-regexp", r"^branch\..*\.rktask$"], root, check=False)
+    found: dict[str, list[str]] = {}
+    for line in proc.stdout.splitlines():
+        match = re.match(r"^branch\.(.+)\.rktask (.+)$", line.strip(), re.IGNORECASE)
+        if match:
+            found.setdefault(match[2].strip(), []).append(match[1])
+    return found
+
+
+def default_github(root: Path, offline: bool = False) -> GitHub:
+    """GitHub for `root`'s origin, or `NoGitHub` when offline or the origin isn't on GitHub."""
+    if offline:
+        return NoGitHub()
+    try:
+        url = git.remote_url(root)
+        if not git.is_github_url(url):
+            return NoGitHub()
+        owner, repo = git.parse_owner_repo(url)
+    except RkError:
+        return NoGitHub()
+    return GhCliGitHub(owner, repo)
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    """Every task's derived state at one moment."""
+
+    file: TaskFile
+    states: dict[str, str]
+    claims: dict[str, Claim]
+    prs_known: bool
+    note: str
+
+
+def snapshot(root: Path, file: TaskFile, github: GitHub, only: set[str] | None = None) -> Snapshot:
+    """Derive the state of each task (just `only`, if given). Reads git, then the PRs through
+    `github`; if the PRs can't be read, `prs_known` is False and the PR-based states fall back to
+    what git alone shows."""
+    claims: dict[str, Claim] = {}
+    note = ""
+    prs_ok = not isinstance(github, NoGitHub)
+    if not prs_ok:
+        note = "PRs unknown: origin isn't on GitHub, or --offline"
+    extra_branches = _rk_task_branches(root)
+    for task in file.tasks:
+        if task.status != "open" or (only is not None and task.id not in only):
+            continue
+        branches = [task.branch, *(b for b in extra_branches.get(task.id, []) if b != task.branch)]
+        local = any(git.local_branch_exists(root, b) for b in branches)
+        remote = any(git.remote_branch_exists(root, b) for b in branches)
+        pr: PullRequest | None = None
+        known = prs_ok
+        if prs_ok:
+            try:
+                prs = [p for b in branches for p in github.prs_for_branch(b)]
+            except RkError as exc:
+                prs_ok = known = False
+                note = f"PRs unknown: can't look them up\n{exc}"
+            else:
+                pr = next((p for p in prs if p.state == "open"), None) or next(
+                    (p for p in prs if p.merged), None
+                )
+        claims[task.id] = Claim(local, remote, pr, known)
+    states = {
+        t.id: derive_state(t, file, claims.get(t.id, Claim()))
+        for t in file.tasks
+        if _wanted(t, only)
+    }
+    if not prs_ok and not note:
+        note = "PRs unknown"
+    return Snapshot(file, states, claims, prs_ok, note)
+
+
+def _wanted(task: Task, only: set[str] | None) -> bool:
+    return only is None or task.id in only
+
+
+def shipped_warnings(snap: Snapshot) -> list[Warn]:
+    return [
+        Warn(
+            "shipped_not_marked",
+            f"task `{t.id}` has a merged PR but the file still says open: mark it done",
+            t.id,
+        )
+        for t in snap.file.tasks
+        if snap.states.get(t.id) == "shipped"
+    ]
+
+
+# --- picking the next task -------------------------------------------------------------------
+
+
+def owner_matches(task_owner: str, wanted: str) -> bool:
+    """`lead` means a Claude session can do it: `lead` or `any`. Other values match exactly."""
+    return task_owner in ("lead", "any") if wanted == "lead" else task_owner == wanted
+
+
+def order_key(task: Task, file: TaskFile) -> tuple[int, int, int, int]:
+    """Phase order, then priority, then file position. Tasks with no phase come after every
+    phased task."""
+    if task.phase is None:
+        return (1, 0, task.priority, task.index)
+    return (0, file.phases[task.phase].order, task.priority, task.index)
+
+
+def ready_tasks(snap: Snapshot, owner: str = "lead") -> list[Task]:
+    """The `ready` tasks for `owner`, in the order `next` takes them."""
+    ready = [
+        t
+        for t in snap.file.tasks
+        if snap.states.get(t.id) == "ready" and owner_matches(t.owner, owner)
+    ]
+    return sorted(ready, key=lambda t: order_key(t, snap.file))
+
+
+def pick_next(snap: Snapshot, owner: str = "lead") -> Task | None:
+    picked = ready_tasks(snap, owner)
+    return picked[0] if picked else None
+
+
+# --- loading and reporting -------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Loaded:
+    root: Path
+    config: TasksConfig
+    path: Path
+    present: bool
+    validation: Validation | None
+    errors: tuple[Problem, ...]
+
+    @property
+    def file(self) -> TaskFile:
+        """The valid task file. Only for callers that checked `present` and `errors` first."""
+        if self.validation is None or self.validation.file is None:
+            raise RuntimeError("the task file isn't valid")
+        return self.validation.file
+
+
+def load(cwd: Path) -> Loaded:
+    """Find and validate the task file for the repo at `cwd`. With no `[tasks]` table and no file,
+    `present` is False and nothing is wrong; a `[tasks]` table that points at a missing file is."""
+    root = git.toplevel(cwd)
+    config = load_repo_config(root).tasks
+    path = root / config.file
+    if not path.is_file():
+        if has_repo_config_table(root, "tasks"):
+            problem = Problem(
+                "task_file_missing", f"`[tasks].file` points at {config.file}, which doesn't exist"
+            )
+            return Loaded(root, config, path, False, None, (problem,))
+        return Loaded(root, config, path, False, None, ())
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        return Loaded(
+            root, config, path, True, None, (Problem("bad_toml", f"{config.file}: {exc}"),)
+        )
+
+    def exists(entry: str) -> bool:
+        return (root / entry).exists()
+
+    result = parse_text(text, config.file, exists)
+    return Loaded(root, config, path, True, result, result.errors)
+
+
+def task_dict(task: Task, snap: Snapshot) -> dict[str, Any]:
+    """One task as the JSON of `rk tasks list|show|next`: the file's fields plus derived state."""
+    claim = snap.claims.get(task.id, Claim())
+    pr = {"number": claim.pr.number, "state": pr_state(claim.pr)} if claim.pr else None
+    return {
+        "id": task.id,
+        "title": task.title,
+        "type": task.type,
+        "phase": task.phase,
+        "owner": task.owner,
+        "priority": task.priority,
+        "status": task.status,
+        "blocked_reason": task.blocked_reason or None,
+        "size": task.size,
+        "depends_on": list(task.depends_on),
+        "issue": task.issue or None,
+        "paths": list(task.paths),
+        "summary": task.summary,
+        "acceptance": list(task.acceptance),
+        "meta": dict(task.meta),
+        "branch": task.branch,
+        "state": snap.states[task.id],
+        "waiting_on": waiting_on(task, snap.file),
+        "pr_known": claim.pr_known,
+        "claim": {"local": claim.local, "remote": claim.remote, "pr": pr},
+    }
+
+
+def _base_result(loaded: Loaded) -> dict[str, Any]:
+    return {"file": loaded.config.file, "present": loaded.present, "warnings": []}
+
+
+def _warnings(loaded: Loaded, extra: Sequence[Warn] = ()) -> list[Warn]:
+    own = loaded.validation.warnings if loaded.validation else ()
+    return [*own, *extra]
+
+
+def _flag(claim: Claim) -> str:
+    return "" if claim.pr_known else "?"
+
+
+def _row(task: Task, snap: Snapshot) -> str:
+    state = snap.states[task.id] + _flag(snap.claims.get(task.id, Claim()))
+    phase = task.phase or "-"
+    return f"{task.id:<30} {state:<12} {task.owner:<5} p{task.priority}  {phase:<10} {task.title}"
+
+
+@dataclass
+class Outcome:
+    """What a command found: the JSON `result`, the lines for a person, and any errors."""
+
+    result: dict[str, Any] | None
+    lines: list[str] = field(default_factory=list)
+    errors: list[Problem] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)  # stderr, for a person only
+
+
+def _finish(command: str, as_json: bool, outcome: Outcome) -> int:
+    if as_json:
+        for err in outcome.errors:
+            print(f"rk: {err.message}", file=sys.stderr)
+        output.emit(
+            output.envelope(command, not outcome.errors, [], outcome.result, outcome.errors)
+        )
+        return 1 if outcome.errors else 0
+    for line in outcome.lines:
+        print(line)
+    for note in outcome.notes:
+        print(note, file=sys.stderr)
+    for err in outcome.errors:
+        print(f"rk: [{err.code}] {err.message}", file=sys.stderr)
+    return 1 if outcome.errors else 0
+
+
+def _guard(command: str, as_json: bool, work: Callable[[], Outcome]) -> int:
+    """Run `work`; an `RkError` becomes an error document with `--json`, else propagates."""
+    try:
+        outcome = work()
+    except RkError as exc:
+        if not as_json:
+            raise
+        print(f"rk: {exc}", file=sys.stderr)
+        output.emit(output.envelope(command, False, [], None, exc.errors))
+        return exc.exit_code
+    return _finish(command, as_json, outcome)
+
+
+def _no_file(loaded: Loaded, extra: dict[str, Any]) -> Outcome:
+    result = {**_base_result(loaded), **extra}
+    return Outcome(result, [f"no task file ({loaded.config.file})"])
+
+
+def _failed(loaded: Loaded) -> Outcome:
+    warnings = [w.as_dict() for w in _warnings(loaded)]
+    result = {**_base_result(loaded), "warnings": warnings}
+    return Outcome(result, errors=list(loaded.errors))
+
+
+def _snap(loaded: Loaded, offline: bool, only: set[str] | None = None) -> tuple[Snapshot, TaskFile]:
+    file = loaded.file
+    github = default_github(loaded.root, offline)
+    return snapshot(loaded.root, file, github, only), file
+
+
+def _prs_fields(snap: Snapshot) -> dict[str, Any]:
+    return {"prs_known": snap.prs_known, "note": snap.note}
+
+
+def check(cwd: Path, offline: bool = False) -> Outcome:
+    loaded = load(cwd)
+    if loaded.errors:
+        return _failed(loaded)
+    if not loaded.present:
+        return _no_file(loaded, {"tasks": 0, "phases": 0})
+    snap, file = _snap(loaded, offline)
+    warnings = _warnings(loaded, shipped_warnings(snap))
+    result = {
+        **_base_result(loaded),
+        "tasks": len(file.tasks),
+        "phases": len(file.phases),
+        "warnings": [w.as_dict() for w in warnings],
+    }
+    lines = [f"{loaded.config.file}: {len(file.tasks)} tasks in {len(file.phases)} phases, ok"]
+    notes = [f"warning [{w.code}] {w.message}" for w in warnings]
+    return Outcome(result, lines, notes=notes)
+
+
+def _matches(
+    task: Task, state: str, status: str | None, owner: str | None, phase: str | None
+) -> bool:
+    return (
+        (status is None or status in (task.status, state))
+        and (owner is None or owner_matches(task.owner, owner))
+        and (phase is None or task.phase == phase)
+    )
+
+
+def listing(
+    cwd: Path,
+    offline: bool = False,
+    status: str | None = None,
+    owner: str | None = None,
+    phase: str | None = None,
+    ready: bool = False,
+) -> Outcome:
+    loaded = load(cwd)
+    if loaded.errors:
+        return _failed(loaded)
+    if not loaded.present:
+        return _no_file(loaded, {"prs_known": False, "note": "", "tasks": []})
+    phases = loaded.file.phases
+    if phase is not None and phase not in phases:
+        known = ", ".join(phases) or "none"
+        error = Problem("unknown_phase", f"--phase {phase!r}: not a defined phase ({known})")
+        return Outcome(None, errors=[error])
+    snap, file = _snap(loaded, offline)
+    shown = [
+        t
+        for t in file.tasks
+        if _matches(t, snap.states[t.id], status, owner, phase)
+        and (not ready or snap.states[t.id] == "ready")
+    ]
+    warnings = _warnings(loaded, shipped_warnings(snap))
+    result = {
+        **_base_result(loaded),
+        **_prs_fields(snap),
+        "tasks": [task_dict(t, snap) for t in shown],
+        "warnings": [w.as_dict() for w in warnings],
+    }
+    lines = [_row(t, snap) for t in shown] or ["no matching tasks"]
+    notes = [snap.note] if snap.note else []
+    return Outcome(result, lines, notes=notes)
+
+
+def show(cwd: Path, task_id: str, offline: bool = False) -> Outcome:
+    loaded = load(cwd)
+    if loaded.errors:
+        return _failed(loaded)
+    if not loaded.present:
+        return _no_file(loaded, {"prs_known": False, "note": "", "task": None, "dependencies": []})
+    by_id = loaded.file.by_id()
+    task = by_id.get(task_id)
+    if task is None:
+        error = Problem("unknown_task", f"no task has the id {task_id!r} in {loaded.config.file}")
+        return Outcome(None, errors=[error])
+    snap, file = _snap(loaded, offline, only={task.id, *task.depends_on})
+    warnings = [w for w in _warnings(loaded, shipped_warnings(snap)) if w.task in (None, task.id)]
+    deps = [
+        {"id": d, "title": by_id[d].title, "status": by_id[d].status, "state": snap.states[d]}
+        for d in task.depends_on
+    ]
+    result = {
+        **_base_result(loaded),
+        **_prs_fields(snap),
+        "task": task_dict(task, snap),
+        "dependencies": deps,
+        "warnings": [w.as_dict() for w in warnings],
+    }
+    claim = snap.claims.get(task.id, Claim())
+    lines = [
+        f"{task.id}: {task.title}",
+        f"  state: {snap.states[task.id]}{_flag(claim)}  status: {task.status}  owner: {task.owner}"
+        f"  priority: {task.priority}  type: {task.type}  phase: {task.phase or '-'}",
+        f"  branch: {task.branch}",
+    ]
+    if task.blocked_reason:
+        lines.append(f"  blocked: {task.blocked_reason}")
+    for dep in deps:
+        lines.append(f"  depends on {dep['id']} ({dep['state']}): {dep['title']}")
+    if task.summary.strip():
+        lines += ["", task.summary.strip()]
+    if task.acceptance:
+        lines += ["", "Acceptance:", *(f"  - {a}" for a in task.acceptance)]
+    notes = [snap.note] if snap.note else []
+    return Outcome(result, lines, notes=notes)
+
+
+def next_task(cwd: Path, owner: str = "lead", offline: bool = False) -> Outcome:
+    loaded = load(cwd)
+    if loaded.errors:
+        return _failed(loaded)
+    if not loaded.present:
+        extra = {
+            "prs_known": False,
+            "note": "",
+            "task": None,
+            "branch": None,
+            "start_command": None,
+        }
+        return _no_file(loaded, extra)
+    snap, _ = _snap(loaded, offline)
+    task = pick_next(snap, owner)
+    warnings = _warnings(loaded, shipped_warnings(snap))
+    result: dict[str, Any] = {
+        **_base_result(loaded),
+        **_prs_fields(snap),
+        "task": task_dict(task, snap) if task else None,
+        "branch": task.branch if task else None,
+        # `wt start --task` arrives with part 2: until then the branch name is the claim.
+        "start_command": f"rk wt start {task.branch}" if task else None,
+        "warnings": [w.as_dict() for w in warnings],
+    }
+    if task is None:
+        return Outcome(result, ["no task is ready"], notes=[snap.note] if snap.note else [])
+    lines = [
+        f"{task.id}: {task.title}",
+        f"  branch: {task.branch}",
+        f"  start: rk wt start {task.branch}",
+    ]
+    return Outcome(result, lines, notes=[snap.note] if snap.note else [])
+
+
+def run_check(cwd: Path, as_json: bool, offline: bool) -> int:
+    return _guard("tasks check", as_json, lambda: check(cwd, offline))
+
+
+def run_list(
+    cwd: Path,
+    as_json: bool,
+    offline: bool,
+    status: str | None,
+    owner: str | None,
+    phase: str | None,
+    ready: bool,
+) -> int:
+    return _guard("tasks list", as_json, lambda: listing(cwd, offline, status, owner, phase, ready))
+
+
+def run_show(cwd: Path, task_id: str, as_json: bool, offline: bool) -> int:
+    return _guard("tasks show", as_json, lambda: show(cwd, task_id, offline))
+
+
+def run_next(cwd: Path, owner: str, as_json: bool, offline: bool) -> int:
+    return _guard("tasks next", as_json, lambda: next_task(cwd, owner, offline))

@@ -141,6 +141,14 @@ class ExtrasConfig:
 
 
 @dataclass(frozen=True)
+class TasksConfig:
+    # The task file (docs/tasks.md): a plain relative path from the repo root.
+    file: str = "tasks.toml"
+    # A Markdown view of it that rk keeps in sync ("" = none). Validated here; written by part 2.
+    render: str = ""
+
+
+@dataclass(frozen=True)
 class OverridesConfig:
     # Path -> ownership mode. "unmanaged" is the only mode an override can set.
     files: dict[str, str] = field(default_factory=dict)
@@ -157,6 +165,7 @@ class RepoConfig:
     update_prs: UpdatePrsConfig = field(default_factory=UpdatePrsConfig)
     worktree: WorktreeConfig = field(default_factory=WorktreeConfig)
     extras: ExtrasConfig = field(default_factory=ExtrasConfig)
+    tasks: TasksConfig = field(default_factory=TasksConfig)
     overrides: OverridesConfig = field(default_factory=OverridesConfig)
 
     @property
@@ -243,11 +252,12 @@ def _read_toml(path: Path) -> dict[str, Any]:
         raise ConfigError(f"{path}: {exc}") from exc
 
 
-def _check_env_dir(entry: str, source: Path) -> None:
-    """`[worktree].env_dirs` entries are deleted by `wt done` and excluded from its dirty check, so
-    each must name one folder inside the worktree: no `.`, `..`, absolute path, pattern or magic."""
+def plain_relative_path(entry: str) -> bool:
+    """True when `entry` names a path inside the repo, and nothing cleverer: no `.`, `..`, absolute
+    path, pattern or magic character, and not `.git`. The one rule behind `[worktree].env_dirs`,
+    `[tasks]` paths and a task's `paths`."""
     parts = entry.replace("\\", "/").split("/")
-    bad = (
+    return not (
         not entry.strip()
         or PureWindowsPath(entry).is_absolute()
         or PurePosixPath(entry).is_absolute()
@@ -255,11 +265,43 @@ def _check_env_dir(entry: str, source: Path) -> None:
         or any(c in entry for c in "*?[]:")
         or any(p in ("", ".", "..", ".git") or p != p.strip() for p in parts)
     )
-    if bad:
+
+
+def _check_env_dir(entry: str, source: Path) -> None:
+    """`[worktree].env_dirs` entries are deleted by `wt done` and excluded from its dirty check, so
+    each must name one folder inside the worktree: no `.`, `..`, absolute path, pattern or magic."""
+    if not plain_relative_path(entry):
         raise ConfigError(
             f"{source}: `worktree.env_dirs` entry {entry!r} must be a plain relative folder name "
             "such as `.venv`: no `.` or `..`, no absolute path, no `*`/`?`/`[`/`:`, not `.git`"
         )
+
+
+# Files rk or release-please own: `[tasks].render` may never name one of them.
+_TASKS_RENDER_FORBIDDEN = ("changelog.md", REPO_CONFIG_NAME.lower())
+
+
+def _check_tasks(tasks: TasksConfig, source: Path) -> None:
+    """`[tasks].file` is read and `[tasks].render` is written (part 2), so both must be plain
+    relative paths. `render` may not be the task file, `CHANGELOG.md` or `.repo-kit.toml`."""
+    for key, value in (("file", tasks.file), ("render", tasks.render)):
+        if key == "render" and not value:
+            continue  # "" means don't render
+        if not plain_relative_path(value):
+            raise ConfigError(
+                f"{source}: `tasks.{key}` {value!r} must be a plain relative file path: no "
+                "absolute path, `.` or `..`, pattern or `:`, and not `.git`"
+            )
+    if not tasks.file.strip():
+        raise ConfigError(f"{source}: `tasks.file` can't be empty")
+    if tasks.render:
+        norm = tasks.render.replace("\\", "/").lower()
+        if norm == tasks.file.replace("\\", "/").lower():
+            raise ConfigError(f"{source}: `tasks.render` can't be the task file itself")
+        if norm in _TASKS_RENDER_FORBIDDEN:
+            raise ConfigError(
+                f"{source}: `tasks.render` can't be {tasks.render!r}: rk never writes that file"
+            )
 
 
 def _check_extra_file(entry: ExtraFile, source: Path) -> None:
@@ -299,6 +341,7 @@ def parse_repo_config(data: dict[str, Any], source: Path) -> RepoConfig:
         _check_extra_file(extra, source)
     for entry in config.worktree.env_dirs:
         _check_env_dir(entry, source)
+    _check_tasks(config.tasks, source)
     for path, mode in config.overrides.files.items():
         if mode != "unmanaged":
             raise ConfigError(f'{source}: `overrides.files."{path}"` must be "unmanaged"')
@@ -320,6 +363,12 @@ def load_repo_config(repo_root: Path) -> RepoConfig:
     if not path.is_file():
         return RepoConfig()
     return parse_repo_config(_read_toml(path), path)
+
+
+def has_repo_config_table(repo_root: Path, name: str) -> bool:
+    """Whether `.repo-kit.toml` at `repo_root` spells out the `[name]` table (defaults don't)."""
+    path = repo_root / REPO_CONFIG_NAME
+    return path.is_file() and name in _read_toml(path)
 
 
 def user_config_path() -> Path:

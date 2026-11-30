@@ -213,7 +213,7 @@ Moves from `main` only to `dev-main` (Phase 2).
 
 ### GTH repos
 
-Already `dev-main`. All three are adopted (Phase 3), in the order core → fastapi → ui.
+Already `dev-main`. All three are adopted, in the order core → fastapi → ui.
 
 Two PRs per repo, with the owner's steps between them: core#98 and #99, fastapi#114 and #115, ui#153 and #154.
 
@@ -251,6 +251,14 @@ Two PRs per repo, with the owner's steps between them: core#98 and #99, fastapi#
      ([github-app.md](github-app.md#releases-gth-release-bot)).
 5. **Before the first release**, check for a release that was never published
    ([below](#a-release-pr-merged-but-never-published)).
+6. **The first promotion needs the owner's bypass.** Commits made before signed commits came back are unsigned, and
+   they block the first `dev` → `main` promotion PR through the `required_signatures` rule. rk never rewrites
+   history, so the owner merges that one PR with the `repo-kit: main` ruleset's admin bypass, as a merge commit,
+   once every check has passed. Later releases are signed throughout: the release PR and the back-merge are made by
+   `gth-release-bot`.
+
+First releases, all on 2026-11-30: core v0.18.0 (core#100, #101), fastapi v0.19.1 (fastapi#116, #117, #118) and
+ui v0.21.0 (ui#155, #156, #159).
 
 ### A release PR merged but never published
 

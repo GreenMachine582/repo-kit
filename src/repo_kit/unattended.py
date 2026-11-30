@@ -34,6 +34,7 @@ SUB_DESTS = {
     "fleet": "fleet_command",
     "check": "check_command",
     "branches": "branches_command",
+    "tasks": "tasks_command",
 }
 _ON = {"1", "true", "yes"}
 _OFF = {"", "0", "false", "no"}
