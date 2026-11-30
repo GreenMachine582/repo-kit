@@ -91,7 +91,8 @@ that: its pin is repo-kit's version, not its own.
 ## User config: `~/.config/repo-kit/config.toml`
 
 Per machine, never committed. The same path on every OS; set `REPO_KIT_CONFIG` to use another file. Missing means
-the defaults.
+the defaults. In a container, mount the file read-only, set `REPO_KIT_CONFIG` to it and set `worktree_root`: see
+[containers.md](containers.md).
 
 ```toml
 worktree_root = "~/dev/wt"
