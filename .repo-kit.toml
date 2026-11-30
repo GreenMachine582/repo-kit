@@ -16,7 +16,7 @@ extra_files = [
 
 [checks]
 # This repo's own CI jobs (ci.yml), required next to the pr-checks ones.
-required = ["test (ubuntu-latest)", "test (windows-latest)", "actionlint", "zizmor", "plugin"]
+required = ["test (ubuntu-latest)", "test (windows-latest)", "test (container)", "actionlint", "zizmor", "plugin"]
 
 [overrides]
 # In repo-kit these paths are the reusable workflows themselves, not their callers. The local callers

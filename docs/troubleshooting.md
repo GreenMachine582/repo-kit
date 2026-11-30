@@ -16,6 +16,7 @@ Start with `rk doctor`: it is read-only and names most problems.
 | `pr-checks / pr-title` fails | The title is a conventional commit in a `not-conventional` repo | Write the title as a plain sentence |
 | `doctor` reports ruleset or setting drift (Phase 1D) | Something was changed in GitHub's UI | Read `rk github diff`, then `rk github apply` (admin, never CI) |
 | `doctor` lists a stale worktree | Its PR has merged or closed | `rk wt done <branch>` |
+| `doctor` warns `worktree-foreign` or `worktree-root-mount` | The repo is shared between a Windows host and a container, or `worktree_root` is on a Windows drive mount | One clone per environment, and a container volume for `worktree_root`: [containers.md](containers.md) |
 | `doctor` lists an override | A file is `unmanaged` in `[overrides]` | Intended? Keep it. Otherwise remove the override and `rk sync` |
 | A worktree's venv behaves oddly | It's inside OneDrive or another synced folder | Set `worktree_root` outside it in `~/.config/repo-kit/config.toml` |
 | `Fatal error in launcher` on Windows | A stale `rk` elsewhere on `PATH` | `where.exe rk`, then remove that copy or reinstall with `uv tool install` |

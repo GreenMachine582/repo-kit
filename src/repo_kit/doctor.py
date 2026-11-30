@@ -24,6 +24,7 @@ from repo_kit.config import (
     REPO_CONFIG_NAME,
     RepoConfig,
     UserConfig,
+    host_mount,
     load_repo_config,
     load_user_config,
     user_config_path,
@@ -556,7 +557,65 @@ def check_github(setup: RepoSetup, config: RepoConfig) -> Check:
     return _ok("github-config", f"repo settings and rulesets match: {names}")
 
 
+def foreign_worktree(path: str, windows: bool) -> bool:
+    """True when a worktree's recorded `path` is in the other OS's format: a drive letter on
+    Linux, or a leading `/` (not a UNC `//`) on Windows. Pure, so it runs the same on any OS."""
+    text = path.replace("\\", "/")
+    if windows:
+        return text.startswith("/") and not text.startswith("//")
+    return bool(re.match(r"^[A-Za-z]:/", text))
+
+
+def check_worktree_root(root: str, windows: bool) -> Check | None:
+    """WARN when `worktree_root` is on a Windows drive mount (None on Windows)."""
+    if windows:
+        return None
+    mount = host_mount(root)
+    if mount is None:
+        return _ok("worktree-root-mount", "worktree root is on this machine's own disk", root)
+    return _warn(
+        "worktree-root-mount",
+        f"worktree root is on a Windows drive mount ({mount})",
+        f"{root}: it is slow there, and the write lock isn't reliable across that boundary.\n"
+        "keep it on a container volume: see docs/containers.md",
+    )
+
+
+def check_foreign_worktrees(paths: list[str], windows: bool) -> Check | None:
+    """WARN when a worktree path is in the other OS's format: the repo is shared across a host
+    and a container, and neither can follow the other's paths."""
+    foreign = [p for p in paths if foreign_worktree(p, windows)]
+    if not foreign:
+        return None
+    count = len(foreign)
+    return _warn(
+        "worktree-foreign",
+        f"{count} worktree{'s' if count > 1 else ''} with the other OS's paths",
+        "\n".join(
+            [
+                *foreign,
+                "this repo is shared between a host and a container: give each its own clone, "
+                "see docs/containers.md",
+            ]
+        ),
+    )
+
+
 def check_worktrees(
+    repo_root: Path, owner: str, repo: str, github: GitHub, user_config: UserConfig
+) -> list[Check]:
+    windows = sys.platform == "win32"
+    extra = [check_worktree_root(str(user_config.worktree_root), windows)]
+    try:
+        paths = [wt.path.as_posix() for wt in git.worktree_list(repo_root)]
+        extra.append(check_foreign_worktrees(paths, windows))
+    except RkError:
+        pass  # the worktrees check below reports an unreadable list
+    found = [c for c in extra if c]
+    return [*found, *_check_stale(repo_root, owner, repo, github, user_config)]
+
+
+def _check_stale(
     repo_root: Path, owner: str, repo: str, github: GitHub, user_config: UserConfig
 ) -> list[Check]:
     ours = rk_worktrees(repo_root, repo_dir(user_config.worktree_root, owner, repo))
