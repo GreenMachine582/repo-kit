@@ -13,7 +13,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from repo_kit import __version__, output
+from repo_kit import __version__, output, unattended
 from repo_kit.errors import RkError
 
 NOT_IMPLEMENTED = 2
@@ -549,6 +549,11 @@ def build_parser() -> argparse.ArgumentParser:
         description="repo-kit: worktree sessions, PRs that stay current, shared repo setup.",
     )
     parser.add_argument("--version", action="version", version=f"rk {__version__}")
+    parser.add_argument(
+        "--unattended",
+        action="store_true",
+        help="never prompt, and refuse what needs a person (also RK_UNATTENDED=1)",
+    )
     sub = parser.add_subparsers(dest="command", required=True, metavar="<command>")
     _add_worktree(sub)
     _add_pr_side(sub)
@@ -559,6 +564,17 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    unattended.set_flag(args.unattended)
+    try:
+        if unattended.enabled():
+            unattended.prevent_prompts()
+            unattended.guard(args)
+    except RkError as exc:
+        print(f"rk: {exc}", file=sys.stderr)
+        if getattr(args, "json", False):
+            command = unattended.command_name(args)
+            output.emit(output.envelope(command, False, [], None, exc.errors))
+        return exc.exit_code
     try:
         handler: Handler = args.handler
         return handler(args)

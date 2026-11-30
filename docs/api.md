@@ -79,6 +79,10 @@ The same codes apply without `--json`, where the message goes to stderr.
 | `ignored_files`, `env_dir_tracked`, `remove_failed` | `wt done` | |
 | `repo_locked` | any write: `wt start\|sync\|done`, `sync`, `upgrade`, `branches prune --apply`, `fleet upgrade` | wait longer: `RK_LOCK_TIMEOUT` |
 | `bad_lock_timeout` | any write, when `RK_LOCK_TIMEOUT` isn't a number | |
+| `unattended_override` | `wt done`, when unattended and `--allow-unmerged`, `--discard-changes` or `--delete-unpushed` is given | |
+| `person_only` | `github apply`, `configure`, `bootstrap`, `secrets *`, `fleet configure`, when unattended | |
+| `needs_person` | a question rk would ask (`sync --adopt`, the `install` retarget, `fleet upgrade`), when unattended | |
+| `bad_unattended` | any command, when `RK_UNATTENDED` isn't `1`, `true`, `yes`, `0`, `false`, `no` or empty | |
 | `repo_unusable` | `fleet list` (one per repo that isn't its checkout) | |
 | `git_missing`, `gh_missing`, `bash_missing`, `fetch_failed`, `remote_unreachable` | any (exit 3) | |
 | `refused` | a refusal that has no code of its own yet | |
@@ -92,6 +96,21 @@ A caller that can't get it waits up to `RK_LOCK_TIMEOUT` seconds (default 120; `
 (command, pid, host, start time). It is safe to retry on that code. Reads (`wt list`, `status`, `doctor`,
 `sync --check`, `fleet list|doctor|sync`) never take the lock. See
 [worktrees.md](worktrees.md#running-agents-in-parallel).
+
+## Unattended mode
+
+`rk --unattended ...` or `RK_UNATTENDED=1` (`1`, `true` or `yes` turn it on; empty, `0`, `false` or `no` leave it off;
+anything else fails with `bad_unattended`) makes rk never wait on a person. Mission Control sets it for every agent.
+
+- The three `wt done` overrides are rejected before anything runs, with `unattended_override`. The `override` field on
+  other errors stays in the JSON, so a caller can tell what a person could allow.
+- Commands for a person are refused with `person_only`: `github apply`, `configure`, `bootstrap`, `secrets *` and
+  `fleet configure`. `github` and `github diff` still run.
+- A question rk would ask fails with `needs_person` instead of a silent "no".
+- rk sets `GIT_TERMINAL_PROMPT=0` and `GH_PROMPT_DISABLED=1`, so git and gh children fail fast instead of waiting for a
+  credential, and `[worktree]` setup and check commands get no stdin (they read EOF).
+
+With `--json`, a refusal here is an ordinary `rk/1` envelope.
 
 ## Stability
 
