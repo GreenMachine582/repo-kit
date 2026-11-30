@@ -15,7 +15,7 @@ from enum import StrEnum
 from typing import Any, Protocol
 from urllib.parse import quote
 
-from repo_kit.errors import RkError
+from repo_kit.errors import EnvironmentProblem, RkError
 
 _PAGE_SIZE = 100
 
@@ -25,6 +25,12 @@ IMMUTABLE_RELEASES = "immutable_releases"  # a repo setting rk manages that PATC
 
 class GitHubError(RkError):
     """A GitHub API call failed."""
+
+
+class GhMissing(GitHubError, EnvironmentProblem):
+    """The `gh` CLI isn't installed (exit 3)."""
+
+    exit_code = 3
 
 
 @dataclass(frozen=True)
@@ -269,8 +275,9 @@ class GhCliGitHub:
                 errors="replace",
             )
         except FileNotFoundError as exc:
-            raise GitHubError(
-                "gh is not on PATH: install the GitHub CLI and `gh auth login`"
+            raise GhMissing(
+                "gh is not on PATH: install the GitHub CLI and `gh auth login`",
+                code="gh_missing",
             ) from exc
 
     def _gh_ok(self, *args: str, stdin: str | None = None) -> str:

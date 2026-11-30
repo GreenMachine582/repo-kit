@@ -11,17 +11,25 @@ import argparse
 import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from repo_kit import __version__
+from repo_kit import __version__, output
 from repo_kit.errors import RkError
 
 NOT_IMPLEMENTED = 2
 
 Handler = Callable[[argparse.Namespace], int]
 if TYPE_CHECKING:
+    from repo_kit import worktree
+
     # Subscriptable only for the type checker, not at runtime.
     SubParsers = argparse._SubParsersAction[argparse.ArgumentParser]
+
+
+JSON_FLAG = argparse.ArgumentParser(add_help=False)
+JSON_FLAG.add_argument(
+    "--json", action="store_true", help="print one rk/1 JSON document on stdout, nothing else"
+)
 
 
 def _not_implemented(command: str, phase: str) -> Handler:
@@ -38,27 +46,73 @@ def _print_changes(changed: list[str]) -> None:
         print(f"  - {item}")
 
 
+def _stderr_say(message: str) -> None:
+    print(message, file=sys.stderr, flush=True)
+
+
+def _wt_run(ctx: worktree.Context, action: str, args: argparse.Namespace) -> dict[str, Any]:
+    """Run one `wt` command; its `result` for the JSON document."""
+    from repo_kit import worktree
+
+    if action == "start":
+        started = worktree.start_worktree(
+            ctx, args.branch, args.from_branch, args.link, args.no_setup
+        )
+        return {
+            "branch": started.branch,
+            "path": str(started.path),
+            "base": started.base,
+            "start_point": started.start_point,
+        }
+    if action == "sync":
+        synced = worktree.sync(ctx, args.branch)
+        return {"branch": synced.branch, "base": synced.base, "pushed": synced.pushed}
+    removed = worktree.done(
+        ctx,
+        args.branch,
+        allow_unmerged=args.allow_unmerged,
+        discard_changes=args.discard_changes,
+        delete_unpushed=args.delete_unpushed,
+    )
+    path = str(removed.removed_path) if removed.removed_path else None
+    return {"branch": removed.branch, "removed_path": path}
+
+
+def _wt_json(action: str, args: argparse.Namespace) -> int:
+    from repo_kit import worktree
+
+    command = f"wt {action}"
+    ctx: worktree.Context | None = None
+    try:
+        ctx = worktree.Context.load(Path.cwd())
+        ctx.say = _stderr_say
+        ctx.child_to_stderr = True
+        if action == "list":
+            statuses, note = worktree.worktree_statuses(ctx)
+            result: dict[str, Any] = worktree.list_result(statuses, note)
+        else:
+            result = _wt_run(ctx, action, args)
+    except RkError as exc:
+        print(f"rk: {exc}", file=sys.stderr)
+        changed = ctx.changed if ctx else []
+        output.emit(output.envelope(command, False, changed, None, exc.errors))
+        return exc.exit_code
+    output.emit(output.envelope(command, True, ctx.changed, result))
+    return 0
+
+
 def _wt_handler(action: str) -> Handler:
     def handler(args: argparse.Namespace) -> int:
         # Imported here so `rk --help` and the not-yet-built commands don't need git.
         from repo_kit import worktree
 
+        if args.json:
+            return _wt_json(action, args)
         ctx = worktree.Context.load(Path.cwd())
         if action == "list":
             return worktree.list_worktrees(ctx)  # read-only: no `Changed:` list
         try:
-            if action == "start":
-                worktree.start(ctx, args.branch, args.from_branch, args.link, args.no_setup)
-            elif action == "sync":
-                worktree.sync(ctx, args.branch)
-            else:
-                worktree.done(
-                    ctx,
-                    args.branch,
-                    allow_unmerged=args.allow_unmerged,
-                    discard_changes=args.discard_changes,
-                    delete_unpushed=args.delete_unpushed,
-                )
+            _wt_run(ctx, action, args)
         finally:
             _print_changes(ctx.changed)
         return 0
@@ -221,11 +275,25 @@ def _status(args: argparse.Namespace) -> int:
     return status.run_status(Path.cwd(), as_json=args.json)
 
 
+def _fleet_list_json() -> int:
+    from repo_kit import fleet
+    from repo_kit.config import load_user_config
+
+    try:
+        return fleet.run_list(load_user_config(), as_json=True)
+    except RkError as exc:
+        print(f"rk: {exc}", file=sys.stderr)
+        output.emit(output.envelope("fleet list", False, [], None, exc.errors))
+        return exc.exit_code
+
+
 def _fleet(action: str) -> Handler:
     def handler(args: argparse.Namespace) -> int:
         from repo_kit import fleet, git
         from repo_kit.config import load_user_config
 
+        if action == "list" and args.json:
+            return _fleet_list_json()
         user = load_user_config()
         if action == "list":
             return fleet.run_list(user)
@@ -259,7 +327,9 @@ def _add_fleet(sub: SubParsers) -> None:
     )
 
     fleet_sub.add_parser(
-        "list", help="the repos in [fleet.repos] and whether each path is its checkout"
+        "list",
+        parents=[JSON_FLAG],
+        help="the repos in [fleet.repos] and whether each path is its checkout",
     ).set_defaults(handler=_fleet("list"))
     fleet_sub.add_parser(
         "doctor", parents=[only], help="rk doctor in each repo (read-only)"
@@ -290,7 +360,9 @@ def _add_worktree(sub: SubParsers) -> None:
     wt = sub.add_parser("wt", help="one branch = one worktree = one Claude session")
     wt_sub = wt.add_subparsers(dest="wt_command", required=True, metavar="<command>")
 
-    start = wt_sub.add_parser("start", help="create a branch and its worktree, then set it up")
+    start = wt_sub.add_parser(
+        "start", parents=[JSON_FLAG], help="create a branch and its worktree, then set it up"
+    )
     start.add_argument("branch", help="branch name, as <type>/<description>")
     start.add_argument(
         "--from",
@@ -308,11 +380,15 @@ def _add_worktree(sub: SubParsers) -> None:
     start.add_argument("--no-setup", action="store_true", help="skip [worktree].setup")
     start.set_defaults(handler=_wt_handler("start"))
 
-    sync = wt_sub.add_parser("sync", help="merge the remote branch and its PR base, check, push")
+    sync = wt_sub.add_parser(
+        "sync", parents=[JSON_FLAG], help="merge the remote branch and its PR base, check, push"
+    )
     sync.add_argument("branch", nargs="?", help="defaults to the current worktree's branch")
     sync.set_defaults(handler=_wt_handler("sync"))
 
-    done = wt_sub.add_parser("done", help="remove a finished worktree and its branch")
+    done = wt_sub.add_parser(
+        "done", parents=[JSON_FLAG], help="remove a finished worktree and its branch"
+    )
     done.add_argument("branch", nargs="?", help="defaults to the current worktree's branch")
     done.add_argument(
         "--allow-unmerged", action="store_true", help="allow a PR that isn't merged or closed"
@@ -326,7 +402,9 @@ def _add_worktree(sub: SubParsers) -> None:
     done.set_defaults(handler=_wt_handler("done"))
 
     listing = wt_sub.add_parser(
-        "list", help="list this repo's worktrees, their PRs and any unsaved work (read-only)"
+        "list",
+        parents=[JSON_FLAG],
+        help="list this repo's worktrees, their PRs and any unsaved work (read-only)",
     )
     listing.set_defaults(handler=_wt_handler("list"))
 
@@ -486,7 +564,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return handler(args)
     except RkError as exc:
         print(f"rk: {exc}", file=sys.stderr)
-        return 1
+        return exc.exit_code
 
 
 if __name__ == "__main__":
