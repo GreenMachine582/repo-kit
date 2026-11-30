@@ -3,8 +3,8 @@
 # 📋 Tasks: `tasks.toml` and `rk tasks`
 
 A repo's open work as a file rk validates, so an agent can ask "what is next?" and get one answer, offline, with no
-token. This page covers what has shipped (part 1). `rk tasks render`, the `pr-checks` `tasks` job, `wt start --task`
-and converting repo-kit's own `TODO.md` are **coming in part 2**.
+token. `TODO.md` can be a generated view of it (`rk tasks render`), and `rk wt start --task <id>` starts the work.
+repo-kit itself runs on this: its `TODO.md` is rendered from its own `tasks.toml`.
 
 ## Why a file, not Issues
 
@@ -19,8 +19,8 @@ Workers don't edit it either, so parallel branches never conflict over it. The l
 
 - No `[tasks]` table and no file: every `rk tasks` command says "no task file" and exits 0.
 - A `[tasks]` table that points at a missing file is an error (`task_file_missing`).
-- `[tasks].render` is validated (a plain relative path, never the task file, `CHANGELOG.md` or `.repo-kit.toml`) but
-  **not written yet**: part 2 adds `rk tasks render`.
+- `[tasks].render` names the one file `rk tasks render` writes (a plain relative path, never the task file,
+  `CHANGELOG.md` or `.repo-kit.toml`). The default `""` renders nothing. See [Rendering](#rendering).
 
 ## Format
 
@@ -31,7 +31,8 @@ schema = 1
 [phases.p2]
 title = "Pilot on photo-ledger"
 order = 2
-done_when = "Every check below holds."
+summary = "Markdown prose, shown under the heading."
+done_when = "every check below holds."     # rendered as "Done when <text>"
 
 [phases.future]
 title = "Future"
@@ -63,7 +64,7 @@ acceptance = [                      # done-when; required for open tasks owned b
 | Key | Type | Required | Rule |
 |---|---|---|---|
 | `schema` | int | yes | Must be `1`. A newer schema makes rk refuse with "upgrade rk" |
-| `phases.<key>` | table | | The key is a slug (1 to 40 characters of `a-z`, `0-9`, `-`). `title` (str) and `order` (int, unique) are required; `done_when` (str) and `parked` (bool) are optional |
+| `phases.<key>` | table | | The key is a slug (1 to 40 characters of `a-z`, `0-9`, `-`). `title` (str) and `order` (int, unique) are required; `summary` (str, Markdown, rendered under the heading), `done_when` (str, the text that follows "Done when ") and `parked` (bool) are optional |
 | `tasks[].id` | str | yes | `^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$` (3 to 40 characters), unique in the file |
 | `title` | str | yes | 1 to 72 characters, one line, no trailing `.` |
 | `type` | str | yes | One of the Conventional Commits types (`checks.TYPES`). `<type>/<id>` must be a valid branch name |
@@ -106,14 +107,17 @@ with a `note`. A merged PR can't be seen then, so a shipped task shows as `ready
 
 ## Commands
 
-All read-only. Each takes `--json` (one `rk/1` envelope, see [api.md](api.md)) and `--offline`.
+Each takes `--json` (one `rk/1` envelope, see [api.md](api.md)). All are read-only except `render`, and all but
+`render` take `--offline`.
 
 | Command | Does |
 |---|---|
-| `rk tasks check` | Validates the file and reports every problem at once, then warns about `shipped` tasks. Exit 1 on any error |
+| `rk tasks check` | Validates the file and reports every problem at once, then warns about `shipped` tasks and checks that the `render` file is in sync. Exit 1 on any error |
 | `rk tasks list [--status S] [--owner O] [--phase P] [--ready]` | Every task with its derived state. `--status` matches the stored status or the derived state |
 | `rk tasks show <id>` | One task, its dependencies and its derived state |
 | `rk tasks next [--owner lead]` | The one ready task to take, or exit 0 with a null task when none is ready |
+| `rk tasks render [--check]` | Writes the tasks block of the `[tasks].render` file. `--check` writes nothing |
+| `rk wt start --task <id>` | Starts the task on its own branch ([below](#starting-a-task)) |
 
 `--owner lead` means `lead` or `any`; `you` and `any` match exactly. `next` defaults to `lead`, so `you` tasks are
 never returned by default: `rk tasks list --owner you --ready` is the list of what waits on the owner.
@@ -123,8 +127,64 @@ never returned by default: `rk tasks list --owner you --ready` is the list of wh
 1. Candidates: derived state `ready`, and the owner matches.
 2. Sort by phase `order`, then `priority`, then position in the file. A task with no phase comes after every phased
    task. Ties keep file order. Parked phases never reach this step.
-3. Return the first, with its branch name and the command to start it. Until part 2 adds `wt start --task`, that is
-   `rk wt start <type>/<id>`.
+3. Return the first, with its branch name and the command to start it: `rk wt start --task <id>`.
+
+## Rendering
+
+`rk tasks render` keeps a generated view of the open work in the file named by `[tasks].render`, such as `TODO.md`, so
+people still read Markdown and it can never drift from `tasks.toml`.
+
+```toml
+[tasks]
+render = "TODO.md"
+```
+
+It writes **only a block**, between `<!-- >>> repo-kit: tasks -->` and `<!-- <<< repo-kit: tasks -->` (the markers
+`rk sync` uses for blocks). Whatever is outside them, such as an intro or a "Decided" list, stays hand-written.
+
+- **No file yet:** rk creates it, holding only the block.
+- **A file with no markers, or broken ones:** rk refuses with `render_no_markers` and writes nothing. Add the two marker
+  lines where the tasks should go, then run it again. rk never overwrites a file it has no block in.
+- **The block holds**, in phase `order`: each phase's `## <title>`, its `summary`, "Done when <done_when>", and its open
+  and blocked tasks in file order as `- [ ] **(owner)** title`. A blocked task adds ` (blocked: <reason>)`, or
+  `waiting on <ids>` when it only has `depends_on`; a task with an `issue` ends with `#<issue>`. Tasks with no phase
+  follow under `## Other`. A parked phase is a plain bulleted list, with no checkboxes.
+- **Left out:** `done` and `dropped` tasks, and phases with no open or blocked task, since the file holds open work
+  only. A task's `summary` and `acceptance` stay in `tasks.toml`.
+- **A write** takes the repo's write lock, backs up the file it replaces in the Git dir, keeps its line endings, and
+  ends with a `Changed:` list. Running it again changes nothing.
+- **`--check`** writes nothing. It prints a unified diff and fails with `render_out_of_sync` when the file differs.
+  `rk tasks check` reports the same, so a PR that edits `tasks.toml` and forgets to render fails.
+
+Workers leave `tasks.toml` and the rendered file alone. The lead edits `tasks.toml` after merges and runs
+`rk tasks render`.
+
+## Starting a task
+
+`rk wt start --task <id>` replaces the branch argument (the two can't be combined: that is a usage error, exit 2).
+
+1. Under the repo lock, after the fetch, rk reads the task file **as it is on `origin/<base>`** with `git show`, where
+   `<base>` is `--from` or the profile's default. A stale main checkout can't decide. A file that isn't there is
+   `task_file_missing`, an invalid one fails with its own errors, and an unknown id is `unknown_task`.
+2. The branch is `<type>/<id>`. The task must be `ready`, or rk refuses with `task_not_ready` and creates nothing, and
+   the message says why (waiting on, parked, blocked, already in progress, shipped, done).
+3. The worktree is made as for any `wt start`, and rk records `branch.<name>.rkTask = <id>`.
+   `rk tasks` and the PR skills use that to tie a branch back to its task.
+
+**Retries:** the claim on a task is its own branch, so a retry after a crash finds the task `in_progress`. With
+`--if-missing`, when the existing worktree is rk's own worktree for `<type>/<id>`, rk reuses it instead, and repairs
+`rkTask` if it is missing. Any other claim (a bare branch, someone's PR) still refuses with `task_not_ready`.
+
+The JSON result has a `task` field: the id, or null for a plain branch. `--task` isn't an unattended override: it only
+selects what to start. Claims are per machine: two sessions on one machine can't take the same task, but across
+machines the branch is only a claim once pushed.
+
+## The `tasks` CI job
+
+`pr-checks` has a `tasks` job that runs `rk tasks check --offline`, then `rk tasks render --check`, on the PR merged into
+its base. With no task file it prints "no task file" and passes, so callers need no new input and consumer files don't
+change. A `shipped` warning doesn't fail it. The ruleset requires `pr-checks / tasks` only when `.repo-kit.toml` has a
+`[tasks]` table ([rulesets.md](rulesets.md)); after adding one, run `rk github apply`.
 
 ## Errors and warnings
 
@@ -145,16 +205,10 @@ Codes are stable and listed in [api.md](api.md#error-codes).
 | `blocked_reason` | A blocked task with no dependencies and no reason, or a reason where it isn't allowed |
 | `bad_path` | A `paths` entry that isn't a plain relative path |
 | `task_file_missing` | `[tasks].file` points at a file that isn't there |
-| `unknown_task` | `rk tasks show` for an id the file doesn't have |
+| `unknown_task` | `rk tasks show` or `rk wt start --task` for an id the file doesn't have |
+| `render_no_markers` | `rk tasks render` (or `check`) for a `[tasks].render` file with no tasks block, or broken markers |
+| `render_out_of_sync` | `rk tasks render --check` or `rk tasks check`, when the `[tasks].render` file differs from the task file |
+| `task_not_ready` | `rk wt start --task` for a task that isn't `ready` |
 
 Warnings (never fail a command): `shipped_not_marked`, `path_missing`, `depends_on_dropped`. In `--json` they are in
 `result.warnings`, as `code` and `message`.
-
-## Coming in part 2
-
-- `rk tasks render [--check]`: write `[tasks].render` (such as `TODO.md`) from the task file, so people still read
-  Markdown and it can never drift from the file. It writes that one file and nothing else.
-- A `tasks` job in `pr-checks` that runs `rk tasks check` and `rk tasks render --check`.
-- `rk wt start --task <id>`: use the task's branch, refuse unless it is ready, and record `branch.<name>.rkTask`.
-  With `--if-missing` it reuses the caller's own worktree for that branch, so a retry after a crash still works.
-- Converting repo-kit's own `TODO.md` to `tasks.toml`.

@@ -209,7 +209,7 @@ def test_next_takes_the_first_ready_task(repo, github, capfd):
     doc = document(out, "tasks-next.json")
     assert code == 0 and doc["result"]["task"]["id"] == "golf"
     assert doc["result"]["branch"] == "docs/golf"
-    assert doc["result"]["start_command"] == "rk wt start docs/golf"
+    assert doc["result"]["start_command"] == "rk wt start --task golf"
     _, out, _ = rk(repo, capfd, "next", "--owner", "you", "--json")
     assert json.loads(out)["result"]["task"]["id"] == "hotel"
 
@@ -264,7 +264,7 @@ def test_human_output(repo, github, capfd):
     code, out, _ = rk(repo, capfd, "show", "alpha")
     assert code == 0 and "branch: feat/alpha" in out and "Acceptance:" in out
     code, out, _ = rk(repo, capfd, "next")
-    assert code == 0 and "golf" in out and "rk wt start docs/golf" in out
+    assert code == 0 and "golf" in out and "rk wt start --task golf" in out
     code, out, err = rk(repo, capfd, "list", "--offline")
     assert code == 0 and "PRs unknown" in err and "in_progress?" in out
 

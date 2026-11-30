@@ -20,6 +20,7 @@ import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from repo_kit import git, lock, unattended
 from repo_kit.checks import TYPES
@@ -31,6 +32,9 @@ from repo_kit.config import (
 )
 from repo_kit.errors import EnvironmentProblem, Problem, RkError
 from repo_kit.github import GhCliGitHub, GitHub, NoGitHub, PullRequest
+
+if TYPE_CHECKING:
+    from repo_kit import tasks  # imported inside the functions that use it: tasks imports this
 
 BRANCH_TYPES = TYPES  # a branch is named for the kind of commit it holds
 SLUG_MAX = 40
@@ -228,6 +232,7 @@ class StartResult:
     setup: str = "skipped"  # "ran", "skipped" (--no-setup) or "already_done"
     setup_changed: tuple[str, ...] = ()  # untracked or modified files setup left behind
     setup_ignored: tuple[str, ...] = ()  # ignored files outside the env dirs that block `wt done`
+    task: str | None = None  # the task id, when started with `--task`
 
 
 _SETUP_MARKER = "rk-setup-done"
@@ -270,26 +275,105 @@ def _reuse_worktree(
     return base, start_point
 
 
+def _read_task(
+    ctx: Context, task_id: str, from_branch: str | None
+) -> tuple[tasks.Task, tasks.TaskFile]:
+    """The task `task_id` as the task file is on `origin/<base>`, read with `git show`: a stale
+    main checkout can't decide. Needs the fetch to have run."""
+    from repo_kit import tasks
+
+    base = from_branch or ctx.repo_config.default_base
+    if not git.remote_branch_exists(ctx.main, base):
+        raise RkError(f"base branch {base} not found on origin", code="base_missing")
+    rel = ctx.repo_config.tasks.file.replace("\\", "/")
+    shown = git.run(["show", f"origin/{base}:{rel}"], ctx.main, check=False)
+    if shown.returncode != 0:
+        raise RkError(
+            f"{rel} isn't on origin/{base}: merge the task file there first",
+            code="task_file_missing",
+        )
+    result = tasks.parse_text(shown.stdout, rel)
+    if result.file is None:
+        raise RkError(
+            f"{rel} on origin/{base} isn't valid: run `rk tasks check`",
+            problems=list(result.errors),
+        )
+    task = result.file.by_id().get(task_id)
+    if task is None:
+        raise RkError(
+            f"no task has the id {task_id!r} in {rel} on origin/{base}", code="unknown_task"
+        )
+    return task, result.file
+
+
+def _require_ready(ctx: Context, task: tasks.Task, file: tasks.TaskFile) -> None:
+    """Refuse with `task_not_ready` unless the task's derived state is `ready`."""
+    from repo_kit import tasks
+
+    state = tasks.snapshot(ctx.main, file, ctx.github, only={task.id}).states[task.id]
+    if state == "ready":
+        return
+    why = {
+        "in_progress": f"someone already has it: a branch or PR for {task.branch} exists",
+        "shipped": "its PR is merged: the lead marks it done in the task file",
+        "waiting": "it waits on " + ", ".join(tasks.waiting_on(task, file)),
+        "done": "it is done",
+        "parked": "its phase is parked",
+        "blocked": "it is blocked" + (f": {task.blocked_reason}" if task.blocked_reason else ""),
+    }.get(state, f"its status is {state}")
+    raise RkError(f"task {task.id} is {state}, not ready: {why}", code="task_not_ready")
+
+
+def _record_task(ctx: Context, branch: str, task_id: str, reused: bool) -> None:
+    from repo_kit import tasks
+
+    key = f"branch.{branch}.{tasks.RK_TASK_KEY}"
+    if git.config_get(ctx.main, key) != task_id:
+        git.config_set(ctx.main, key, task_id)
+        ctx.changed.append(f"{'repaired' if reused else 'recorded'} {key} = {task_id}")
+
+
 def start_worktree(
     ctx: Context,
-    branch: str,
+    branch: str | None,
     from_branch: str | None = None,
     links: Sequence[str] = (),
     no_setup: bool = False,
     if_missing: bool = False,
+    task: str | None = None,
 ) -> StartResult:
-    validate_branch(branch)
+    """Start `branch`, or the branch of task `task` (`<type>/<id>`): exactly one of the two."""
+    if (branch is None) == (task is None):
+        raise RkError("give either a branch or a task, not both", code="usage")
     wanted_links = parse_links(links)
-    path = ctx.path_for(branch)
+    if branch is not None:
+        validate_branch(branch)
     existed = False
 
     with lock.repo_lock(ctx.main, command="wt start", say=ctx.say):
+        claimed: tasks.Task | None = None
+        file: tasks.TaskFile | None = None
+        if task is not None:
+            git.fetch(ctx.main)
+            claimed, file = _read_task(ctx, task, from_branch)
+            branch = claimed.branch
+        if branch is None:  # unreachable: the guard above needs a branch or a task
+            raise RkError("no branch to start", code="usage")
+        path = ctx.path_for(branch)
         existing = git.worktree_for_branch(ctx.main, branch) if if_missing else None
         if existing is not None and existing.path.resolve() == path.resolve():
+            # A retry after a crash finds the task `in_progress`, because the claim is its own
+            # branch: rk's own worktree for it is reused before the task's state counts.
             existed = True
             base, start_point = _reuse_worktree(ctx, branch, path, from_branch, wanted_links)
         else:
-            base, start_point = _create_worktree(ctx, branch, path, from_branch, wanted_links)
+            if claimed is not None and file is not None:
+                _require_ready(ctx, claimed, file)
+            base, start_point = _create_worktree(
+                ctx, branch, path, from_branch, wanted_links, fetch=task is None
+            )
+        if task is not None:
+            _record_task(ctx, branch, task, existed)
 
     setup = "skipped"
     left_changed: list[str] = []
@@ -336,14 +420,21 @@ def start_worktree(
         setup,
         tuple(left_changed),
         tuple(left_ignored),
+        task,
     )
 
 
 def _create_worktree(
-    ctx: Context, branch: str, path: Path, from_branch: str | None, wanted_links: dict[str, str]
+    ctx: Context,
+    branch: str,
+    path: Path,
+    from_branch: str | None,
+    wanted_links: dict[str, str],
+    fetch: bool = True,
 ) -> tuple[str, str]:
     """The first run of `wt start`, under the repo lock. Returns the base and start point."""
-    git.fetch(ctx.main)
+    if fetch:
+        git.fetch(ctx.main)
     if git.local_branch_exists(ctx.main, branch) or git.remote_branch_exists(ctx.main, branch):
         raise RkError(
             f"branch {branch} already exists: use its worktree, or pick another name",

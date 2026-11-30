@@ -9,7 +9,9 @@ Four parts: parse and validate (pure, every problem at once), derive state (git,
 
 from __future__ import annotations
 
+import difflib
 import re
+import shutil
 import sys
 import tomllib
 from collections.abc import Callable, Mapping, Sequence
@@ -17,7 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from repo_kit import git, output
+from repo_kit import files, git, lock, output
 from repo_kit.checks import TYPES
 from repo_kit.config import (
     TasksConfig,
@@ -45,7 +47,7 @@ PRIORITIES = (1, 4)  # lowest and highest number allowed: 1 is the highest prior
 STATES = ("ready", "waiting", "parked", "in_progress", "shipped", "blocked", "done", "dropped")
 
 _TOP_KEYS = ("schema", "phases", "tasks")
-_PHASE_KEYS = ("title", "order", "done_when", "parked")
+_PHASE_KEYS = ("title", "order", "summary", "done_when", "parked")
 _TASK_KEYS = (
     "id",
     "title",
@@ -75,6 +77,7 @@ class Phase:
     order: int
     done_when: str = ""
     parked: bool = False
+    summary: str = ""
 
 
 @dataclass(frozen=True)
@@ -224,6 +227,7 @@ def _validate_phases(chk: _Checker, raw: object) -> dict[str, Phase]:
         order = chk.integer(table, "order", path)
         if "order" not in table:
             chk.error("bad_type", f"{path}.order", "is required")
+        summary = chk.string(table, "summary", path) or ""
         done_when = chk.string(table, "done_when", path) or ""
         parked = table.get("parked", False)
         if not isinstance(parked, bool):
@@ -239,7 +243,7 @@ def _validate_phases(chk: _Checker, raw: object) -> dict[str, Phase]:
             else:
                 seen_orders[order] = key
         if title is not None and order is not None:
-            phases[key] = Phase(key, title, order, done_when, parked)
+            phases[key] = Phase(key, title, order, done_when, parked, summary)
     return phases
 
 
@@ -638,6 +642,148 @@ def pick_next(snap: Snapshot, owner: str = "lead") -> Task | None:
     return picked[0] if picked else None
 
 
+# --- render ----------------------------------------------------------------------------------
+
+RENDER_BLOCK = (
+    "tasks"  # the block name in the `[tasks].render` file: `<!-- >>> repo-kit: tasks -->`
+)
+
+
+def _task_line(task: Task, parked: bool) -> str:
+    text = f"**({task.owner})** {task.title}"
+    if task.status == "blocked":
+        reason = " ".join(task.blocked_reason.split()) or "waiting on " + ", ".join(task.depends_on)
+        text += f" (blocked: {reason})"
+    if task.issue:
+        text += f" #{task.issue}"
+    return f"- {text}" if parked else f"- [ ] {text}"
+
+
+def render_block(file: TaskFile) -> str:
+    """The Markdown held between the block markers: open and blocked tasks only, phases in order
+    (heading, summary, "Done when"), then the tasks with no phase under "Other"."""
+    visible = [t for t in file.tasks if t.status in ("open", "blocked")]
+    sections: list[str] = []
+    for phase in sorted(file.phases.values(), key=lambda p: p.order):
+        mine = [t for t in visible if t.phase == phase.key]
+        if not mine:
+            continue
+        parts = [f"## {phase.title}"]
+        if phase.summary.strip():
+            parts.append(phase.summary.strip())
+        if phase.done_when.strip():
+            parts.append(f"Done when {phase.done_when.strip()}")
+        parts.append("\n".join(_task_line(t, phase.parked) for t in mine))
+        sections.append("\n\n".join(parts))
+    other = [t for t in visible if t.phase is None]
+    if other:
+        sections.append("## Other\n\n" + "\n".join(_task_line(t, False) for t in other))
+    return "\n\n".join(sections) + "\n" if sections else ""
+
+
+@dataclass(frozen=True)
+class RenderPlan:
+    """What `render` would leave in the file: `current` is None when the file doesn't exist."""
+
+    rel: str
+    path: Path
+    current: str | None  # LF text
+    wanted: str  # LF text
+    crlf: bool
+
+    @property
+    def in_sync(self) -> bool:
+        return self.current == self.wanted
+
+    @property
+    def state(self) -> str:
+        if self.current is None:
+            return "created"
+        return "in_sync" if self.in_sync else "updated"
+
+    def diff(self) -> str:
+        return "".join(
+            difflib.unified_diff(
+                (self.current or "").splitlines(keepends=True),
+                self.wanted.splitlines(keepends=True),
+                fromfile=f"{self.rel} (now)",
+                tofile=f"{self.rel} (rendered)",
+            )
+        )
+
+
+def plan_render(loaded: Loaded) -> RenderPlan:
+    """Work out the render file's wanted text. Raises `render_no_markers` for an existing file with
+    no block, or with broken markers: rk never overwrites a file it doesn't have a block in."""
+    rel = loaded.config.render
+    path = loaded.root / rel
+    body = render_block(loaded.file)
+    if not path.is_file():
+        wanted = files.with_block("", rel, RENDER_BLOCK, body, None)
+        return RenderPlan(rel, path, None, wanted, False)
+    raw = path.read_bytes().decode("utf-8")
+    text = files.lf(raw)
+    try:
+        span = files.find_block(text, rel, RENDER_BLOCK)
+    except RkError as exc:
+        raise RkError(str(exc), code="render_no_markers") from exc
+    if span is None:
+        start, end = files.markers(rel, RENDER_BLOCK)
+        raise RkError(
+            f"{rel} has no `{RENDER_BLOCK}` block, so rk won't write to it. Add these two lines "
+            f"where the tasks go, then run `rk tasks render`:\n  {start}\n  {end}",
+            code="render_no_markers",
+        )
+    wanted = files.with_block(text, rel, RENDER_BLOCK, body, span)
+    return RenderPlan(rel, path, text, wanted, "\r\n" in raw)
+
+
+def render_problem(plan: RenderPlan) -> Problem:
+    return Problem(
+        "render_out_of_sync",
+        f"{plan.rel} is out of sync with the task file: run `rk tasks render`, commit the result",
+    )
+
+
+def render(cwd: Path, check_only: bool) -> Outcome:
+    loaded = load(cwd)
+    if loaded.errors:
+        return _failed(loaded)
+    if not loaded.present:
+        return _no_file(loaded, {"render": "", "state": "disabled", "diff": ""})
+    base = {**_base_result(loaded), "warnings": [w.as_dict() for w in _warnings(loaded)]}
+    if not loaded.config.render:
+        result = {**base, "render": "", "state": "disabled", "diff": ""}
+        return Outcome(result, ["no render file: set `[tasks].render` in .repo-kit.toml"])
+    if check_only:
+        try:
+            plan = plan_render(loaded)
+        except RkError as exc:
+            return Outcome(None, errors=exc.errors)
+        result = {**base, "render": plan.rel, "state": plan.state, "diff": plan.diff()}
+        if plan.in_sync:
+            return Outcome(result, [f"{plan.rel}: in sync"])
+        return Outcome(result, plan.diff().splitlines(), errors=[render_problem(plan)])
+    changed: list[str] = []
+    with lock.repo_lock(loaded.root, command="tasks render"):
+        try:
+            plan = plan_render(loaded)
+        except RkError as exc:
+            return Outcome(None, errors=exc.errors)
+        if not plan.in_sync:
+            if plan.current is not None:
+                backup = files.new_backup_root(loaded.root) / plan.rel
+                backup.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(plan.path, backup)
+            plan.path.parent.mkdir(parents=True, exist_ok=True)
+            text = plan.wanted.replace("\n", "\r\n") if plan.crlf else plan.wanted
+            plan.path.write_bytes(text.encode("utf-8"))
+            changed.append(f"{'created' if plan.current is None else 'updated'} {plan.rel}")
+    result = {**base, "render": plan.rel, "state": plan.state, "diff": ""}
+    lines = ["Changed:", *(f"  - {c}" for c in changed)] if changed else ["Changed: nothing"]
+    return Outcome(result, lines, changed=changed)
+
+
 # --- loading and reporting -------------------------------------------------------------------
 
 
@@ -740,6 +886,7 @@ class Outcome:
     lines: list[str] = field(default_factory=list)
     errors: list[Problem] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)  # stderr, for a person only
+    changed: list[str] = field(default_factory=list)  # what a write changed: the envelope's list
 
 
 def _finish(command: str, as_json: bool, outcome: Outcome) -> int:
@@ -747,7 +894,9 @@ def _finish(command: str, as_json: bool, outcome: Outcome) -> int:
         for err in outcome.errors:
             print(f"rk: {err.message}", file=sys.stderr)
         output.emit(
-            output.envelope(command, not outcome.errors, [], outcome.result, outcome.errors)
+            output.envelope(
+                command, not outcome.errors, outcome.changed, outcome.result, outcome.errors
+            )
         )
         return 1 if outcome.errors else 0
     for line in outcome.lines:
@@ -809,7 +958,17 @@ def check(cwd: Path, offline: bool = False) -> Outcome:
     }
     lines = [f"{loaded.config.file}: {len(file.tasks)} tasks in {len(file.phases)} phases, ok"]
     notes = [f"warning [{w.code}] {w.message}" for w in warnings]
-    return Outcome(result, lines, notes=notes)
+    errors: list[Problem] = []
+    if loaded.config.render:
+        try:
+            plan = plan_render(loaded)
+        except RkError as exc:
+            errors = exc.errors
+        else:
+            if not plan.in_sync:
+                errors = [render_problem(plan)]
+                notes.append(plan.diff().rstrip("\n"))
+    return Outcome(result, lines, notes=notes, errors=errors)
 
 
 def _matches(
@@ -923,8 +1082,7 @@ def next_task(cwd: Path, owner: str = "lead", offline: bool = False) -> Outcome:
         **_prs_fields(snap),
         "task": task_dict(task, snap) if task else None,
         "branch": task.branch if task else None,
-        # `wt start --task` arrives with part 2: until then the branch name is the claim.
-        "start_command": f"rk wt start {task.branch}" if task else None,
+        "start_command": f"rk wt start --task {task.id}" if task else None,
         "warnings": [w.as_dict() for w in warnings],
     }
     if task is None:
@@ -932,9 +1090,13 @@ def next_task(cwd: Path, owner: str = "lead", offline: bool = False) -> Outcome:
     lines = [
         f"{task.id}: {task.title}",
         f"  branch: {task.branch}",
-        f"  start: rk wt start {task.branch}",
+        f"  start: rk wt start --task {task.id}",
     ]
     return Outcome(result, lines, notes=[snap.note] if snap.note else [])
+
+
+def run_render(cwd: Path, as_json: bool, check_only: bool) -> int:
+    return _guard("tasks render", as_json, lambda: render(cwd, check_only))
 
 
 def run_check(cwd: Path, as_json: bool, offline: bool) -> int:

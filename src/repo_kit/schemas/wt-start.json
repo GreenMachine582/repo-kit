@@ -6,6 +6,7 @@
   "additionalProperties": false,
   "required": [
     "branch",
+    "task",
     "path",
     "base",
     "start_point",
@@ -16,6 +17,13 @@
   "properties": {
     "branch": {
       "type": "string"
+    },
+    "task": {
+      "description": "the task id when started with --task, else null",
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "path": {
       "type": "string"
