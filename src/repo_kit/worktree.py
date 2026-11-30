@@ -224,6 +224,50 @@ class StartResult:
     path: Path
     base: str
     start_point: str
+    existed: bool = False
+    setup: str = "skipped"  # "ran", "skipped" (--no-setup) or "already_done"
+    setup_changed: tuple[str, ...] = ()  # untracked or modified files setup left behind
+    setup_ignored: tuple[str, ...] = ()  # ignored files outside the env dirs that block `wt done`
+
+
+_SETUP_MARKER = "rk-setup-done"
+
+
+def _resolve_links(ctx: Context, wanted_links: dict[str, str]) -> dict[str, Path]:
+    link_paths: dict[str, Path] = {}
+    for pkg, pkg_branch in wanted_links.items():
+        target = worktree_path(ctx.user_config.worktree_root, ctx.owner, pkg, pkg_branch)
+        if not target.is_dir():
+            raise RkError(
+                f"--link {pkg}={pkg_branch}: no worktree at {target}. "
+                f"Run `rk wt start {pkg_branch}` in {pkg} first.",
+                code="link_missing",
+            )
+        link_paths[pkg] = target
+    return link_paths
+
+
+def _reuse_worktree(
+    ctx: Context, branch: str, path: Path, from_branch: str | None, wanted_links: dict[str, str]
+) -> tuple[str, str]:
+    """`wt start --if-missing` on a branch whose worktree already exists: repair, don't replay.
+    Returns the base and start point."""
+    key = f"branch.{branch}.{BASE_CONFIG_KEY}"
+    recorded = git.config_get(ctx.main, key)
+    if recorded and from_branch and from_branch != recorded:
+        raise RkError(
+            f"{branch} was started from {recorded}, not {from_branch}: drop --from, or pick "
+            f"another branch name",
+            code="base_mismatch",
+        )
+    base = recorded or from_branch or ctx.repo_config.default_base
+    if not recorded:
+        git.config_set(ctx.main, key, base)
+        ctx.changed.append(f"repaired {key} = {base}")
+    if wanted_links:
+        _write_links(ctx, path, _resolve_links(ctx, wanted_links))
+    start_point = f"origin/{base}" if git.remote_branch_exists(ctx.main, base) else base
+    return base, start_point
 
 
 def start_worktree(
@@ -232,62 +276,104 @@ def start_worktree(
     from_branch: str | None = None,
     links: Sequence[str] = (),
     no_setup: bool = False,
+    if_missing: bool = False,
 ) -> StartResult:
     validate_branch(branch)
     wanted_links = parse_links(links)
     path = ctx.path_for(branch)
+    existed = False
 
     with lock.repo_lock(ctx.main, command="wt start", say=ctx.say):
-        git.fetch(ctx.main)
-        if git.local_branch_exists(ctx.main, branch) or git.remote_branch_exists(ctx.main, branch):
-            raise RkError(
-                f"branch {branch} already exists: use its worktree, or pick another name",
-                code="branch_exists",
-            )
-        if path.exists():
-            raise RkError(
-                f"{path} already exists: remove it or pick another branch name", code="path_exists"
-            )
-
-        base = from_branch or ctx.repo_config.default_base
-        if git.remote_branch_exists(ctx.main, base):
-            start_point = f"origin/{base}"
-        elif from_branch and git.local_branch_exists(ctx.main, base):
-            start_point = base  # chaining on a branch that isn't pushed yet
+        existing = git.worktree_for_branch(ctx.main, branch) if if_missing else None
+        if existing is not None and existing.path.resolve() == path.resolve():
+            existed = True
+            base, start_point = _reuse_worktree(ctx, branch, path, from_branch, wanted_links)
         else:
-            raise RkError(f"base branch {base} not found on origin", code="base_missing")
+            base, start_point = _create_worktree(ctx, branch, path, from_branch, wanted_links)
 
-        # Resolve every link before creating anything, so a bad link leaves nothing behind.
-        link_paths: dict[str, Path] = {}
-        for pkg, pkg_branch in wanted_links.items():
-            target = worktree_path(ctx.user_config.worktree_root, ctx.owner, pkg, pkg_branch)
-            if not target.is_dir():
-                raise RkError(
-                    f"--link {pkg}={pkg_branch}: no worktree at {target}. "
-                    f"Run `rk wt start {pkg_branch}` in {pkg} first.",
-                    code="link_missing",
-                )
-            link_paths[pkg] = target
-
-        path.parent.mkdir(parents=True, exist_ok=True)
-        git.worktree_add(ctx.main, path, branch, start_point)
-        ctx.changed.append(f"created branch {branch} from {start_point}")
-        ctx.changed.append(f"added worktree {path}")
-        git.config_set(ctx.main, f"branch.{branch}.{BASE_CONFIG_KEY}", base)
-
-        if link_paths:
-            _write_links(ctx, path, link_paths)
-
+    setup = "skipped"
+    left_changed: list[str] = []
+    left_ignored: list[str] = []
     if not no_setup:
-        for command in load_repo_config(path).worktree.setup:
-            _run_configured(command, path, "setup", ctx.child_to_stderr)
-            ctx.changed.append(f"ran setup `{command}`")
+        marker = git.git_path(path, _SETUP_MARKER)
+        if existed and marker.exists():
+            setup = "already_done"
+        else:
+            setup = "ran"
+            config = load_repo_config(path)
+            for command in config.worktree.setup:
+                _run_configured(command, path, "setup", ctx.child_to_stderr)
+                ctx.changed.append(f"ran setup `{command}`")
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text("done\n", encoding="utf-8")
+            env_dirs = config.worktree.env_dirs
+            left_changed = git.status_porcelain(path, exclude=env_dirs)
+            left_ignored = _ignored_outside(git.ignored_paths(path), env_dirs)
+            if left_changed or left_ignored:
+                ctx.say("Warning: setup left files that look like your own work:")
+                for line in left_changed:
+                    ctx.say(f"  {line}")
+                for name in left_ignored:
+                    ctx.say(f"  {name} (ignored)")
+                ctx.say(
+                    "  They make `wt sync` and `wt done` refuse. Commit or gitignore them, or add "
+                    "the folder to [worktree].env_dirs."
+                )
 
-    ctx.say(f"Worktree ready: {path}")
+    if existed:
+        ctx.say(f"Worktree already exists: {path}")
+    else:
+        ctx.say(f"Worktree ready: {path}")
     ctx.say("Start Claude in it:")
     ctx.say(f'  cd "{path}"')
     ctx.say("  claude")
-    return StartResult(branch, path, base, start_point)
+    return StartResult(
+        branch,
+        path,
+        base,
+        start_point,
+        existed,
+        setup,
+        tuple(left_changed),
+        tuple(left_ignored),
+    )
+
+
+def _create_worktree(
+    ctx: Context, branch: str, path: Path, from_branch: str | None, wanted_links: dict[str, str]
+) -> tuple[str, str]:
+    """The first run of `wt start`, under the repo lock. Returns the base and start point."""
+    git.fetch(ctx.main)
+    if git.local_branch_exists(ctx.main, branch) or git.remote_branch_exists(ctx.main, branch):
+        raise RkError(
+            f"branch {branch} already exists: use its worktree, or pick another name",
+            code="branch_exists",
+        )
+    if path.exists():
+        raise RkError(
+            f"{path} already exists: remove it or pick another branch name", code="path_exists"
+        )
+
+    base = from_branch or ctx.repo_config.default_base
+    if git.remote_branch_exists(ctx.main, base):
+        start_point = f"origin/{base}"
+    elif from_branch and git.local_branch_exists(ctx.main, base):
+        start_point = base  # chaining on a branch that isn't pushed yet
+    else:
+        raise RkError(f"base branch {base} not found on origin", code="base_missing")
+
+    # Resolve every link before creating anything, so a bad link leaves nothing behind.
+    link_paths = _resolve_links(ctx, wanted_links)
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    git.worktree_add(ctx.main, path, branch, start_point)
+    ctx.changed.append(f"created branch {branch} from {start_point}")
+    ctx.changed.append(f"added worktree {path}")
+    git.config_set(ctx.main, f"branch.{branch}.{BASE_CONFIG_KEY}", base)
+
+    if link_paths:
+        _write_links(ctx, path, link_paths)
+    return base, start_point
 
 
 def start(

@@ -8,7 +8,10 @@
     "branch",
     "path",
     "base",
-    "start_point"
+    "start_point",
+    "existed",
+    "setup",
+    "setup_left"
   ],
   "properties": {
     "branch": {
@@ -22,6 +25,38 @@
     },
     "start_point": {
       "type": "string"
+    },
+    "existed": {
+      "type": "boolean"
+    },
+    "setup": {
+      "enum": [
+        "ran",
+        "skipped",
+        "already_done"
+      ]
+    },
+    "setup_left": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "changed",
+        "ignored"
+      ],
+      "properties": {
+        "changed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "ignored": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
     }
   }
 }

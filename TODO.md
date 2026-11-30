@@ -54,8 +54,7 @@ line; the `rk/1` envelope, error codes, exit codes and `--json` on `wt *` and `f
 
 ### 0.5
 Done when MC Phase 1 can drive `wt start/sync/done` with no text parsing.
-- [ ] **(lead)** `wt start --if-missing`
-- [ ] **(lead)** Setup leaves a clean tree (warn otherwise)
+Shipped: `wt start --if-missing`, and a warning when setup leaves a dirty tree.
 
 ### 0.6
 Done when `rk fleet doctor` is all OK from the MC container.
