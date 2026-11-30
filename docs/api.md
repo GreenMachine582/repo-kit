@@ -29,8 +29,9 @@ when the tree is clean).
 
 Every `rk tasks` command reads and never writes, so unattended mode changes nothing for it. Each puts validation
 problems in `errors[]`, and warnings in `result.warnings[]` (`code` and `message`, with no `override`). A task file
-with errors makes `rk tasks check` exit 1 with `ok` false, and its `result` still carries `file`, `present` and the
-warnings. The other three commands exit 1 with `result` null. See [tasks.md](tasks.md).
+with errors makes every `rk tasks` command exit 1 with `ok` false, and its `result` is only `file`, `present` and the
+warnings. A bad argument (`unknown_task`, or an unknown `--phase`) exits 1 with `result` null. See
+[tasks.md](tasks.md).
 
 `rk doctor --json` and `rk status --json` keep their own `schema_version: 1` documents for now. Moving them, and the
 other commands, onto the envelope is planned (see [TODO.md](../TODO.md)).
