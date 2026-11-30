@@ -14,7 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from repo_kit import git
+from repo_kit import git, lock
 from repo_kit.config import RepoConfig, load_repo_config
 from repo_kit.errors import RkError
 from repo_kit.github import GhCliGitHub, GitHub, PullRequest
@@ -131,6 +131,8 @@ def run_prune(
         raise RkError(f"origin ({url}) isn't on GitHub: branches are pruned by their PRs")
     owner, repo = git.parse_owner_repo(url)
     github = GhCliGitHub(owner, repo)
-    return prune(
-        repo_root, load_repo_config(repo_root), github, apply=apply, changed=changed, say=say
-    )
+    config = load_repo_config(repo_root)
+    if not apply:  # a dry run only reads
+        return prune(repo_root, config, github, apply=apply, changed=changed, say=say)
+    with lock.repo_lock(repo_root, command="prune", say=say):
+        return prune(repo_root, config, github, apply=apply, changed=changed, say=say)

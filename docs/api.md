@@ -77,10 +77,21 @@ The same codes apply without `--json`, where the message goes to stderr.
 | `unmerged` | `wt done` | `--allow-unmerged` |
 | `unpushed` | `wt done` | `--delete-unpushed` |
 | `ignored_files`, `env_dir_tracked`, `remove_failed` | `wt done` | |
+| `repo_locked` | any write: `wt start\|sync\|done`, `sync`, `upgrade`, `branches prune --apply`, `fleet upgrade` | wait longer: `RK_LOCK_TIMEOUT` |
+| `bad_lock_timeout` | any write, when `RK_LOCK_TIMEOUT` isn't a number | |
 | `repo_unusable` | `fleet list` (one per repo that isn't its checkout) | |
 | `git_missing`, `gh_missing`, `bash_missing`, `fetch_failed`, `remote_unreachable` | any (exit 3) | |
 | `refused` | a refusal that has no code of its own yet | |
 | `environment` | an environment problem with no code of its own yet | |
+
+## Write lock
+
+rk's writes to a repo's shared Git state take `<git-common-dir>/rk.lock`, so several agents can run on one repo at once.
+A caller that can't get it waits up to `RK_LOCK_TIMEOUT` seconds (default 120; `0` refuses at once), prints
+`waiting for <holder>...` to stderr after a second, then fails with `repo_locked` (exit 1). The error names the holder
+(command, pid, host, start time). It is safe to retry on that code. Reads (`wt list`, `status`, `doctor`,
+`sync --check`, `fleet list|doctor|sync`) never take the lock. See
+[worktrees.md](worktrees.md#running-agents-in-parallel).
 
 ## Stability
 

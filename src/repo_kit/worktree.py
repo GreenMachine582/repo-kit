@@ -21,7 +21,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from repo_kit import git
+from repo_kit import git, lock
 from repo_kit.checks import TYPES
 from repo_kit.config import (
     RepoConfig,
@@ -236,45 +236,46 @@ def start_worktree(
     wanted_links = parse_links(links)
     path = ctx.path_for(branch)
 
-    git.fetch(ctx.main)
-    if git.local_branch_exists(ctx.main, branch) or git.remote_branch_exists(ctx.main, branch):
-        raise RkError(
-            f"branch {branch} already exists: use its worktree, or pick another name",
-            code="branch_exists",
-        )
-    if path.exists():
-        raise RkError(
-            f"{path} already exists: remove it or pick another branch name", code="path_exists"
-        )
-
-    base = from_branch or ctx.repo_config.default_base
-    if git.remote_branch_exists(ctx.main, base):
-        start_point = f"origin/{base}"
-    elif from_branch and git.local_branch_exists(ctx.main, base):
-        start_point = base  # chaining on a branch that isn't pushed yet
-    else:
-        raise RkError(f"base branch {base} not found on origin", code="base_missing")
-
-    # Resolve every link before creating anything, so a bad link leaves nothing behind.
-    link_paths: dict[str, Path] = {}
-    for pkg, pkg_branch in wanted_links.items():
-        target = worktree_path(ctx.user_config.worktree_root, ctx.owner, pkg, pkg_branch)
-        if not target.is_dir():
+    with lock.repo_lock(ctx.main, command="wt start", say=ctx.say):
+        git.fetch(ctx.main)
+        if git.local_branch_exists(ctx.main, branch) or git.remote_branch_exists(ctx.main, branch):
             raise RkError(
-                f"--link {pkg}={pkg_branch}: no worktree at {target}. "
-                f"Run `rk wt start {pkg_branch}` in {pkg} first.",
-                code="link_missing",
+                f"branch {branch} already exists: use its worktree, or pick another name",
+                code="branch_exists",
             )
-        link_paths[pkg] = target
+        if path.exists():
+            raise RkError(
+                f"{path} already exists: remove it or pick another branch name", code="path_exists"
+            )
 
-    path.parent.mkdir(parents=True, exist_ok=True)
-    git.worktree_add(ctx.main, path, branch, start_point)
-    ctx.changed.append(f"created branch {branch} from {start_point}")
-    ctx.changed.append(f"added worktree {path}")
-    git.config_set(ctx.main, f"branch.{branch}.{BASE_CONFIG_KEY}", base)
+        base = from_branch or ctx.repo_config.default_base
+        if git.remote_branch_exists(ctx.main, base):
+            start_point = f"origin/{base}"
+        elif from_branch and git.local_branch_exists(ctx.main, base):
+            start_point = base  # chaining on a branch that isn't pushed yet
+        else:
+            raise RkError(f"base branch {base} not found on origin", code="base_missing")
 
-    if link_paths:
-        _write_links(ctx, path, link_paths)
+        # Resolve every link before creating anything, so a bad link leaves nothing behind.
+        link_paths: dict[str, Path] = {}
+        for pkg, pkg_branch in wanted_links.items():
+            target = worktree_path(ctx.user_config.worktree_root, ctx.owner, pkg, pkg_branch)
+            if not target.is_dir():
+                raise RkError(
+                    f"--link {pkg}={pkg_branch}: no worktree at {target}. "
+                    f"Run `rk wt start {pkg_branch}` in {pkg} first.",
+                    code="link_missing",
+                )
+            link_paths[pkg] = target
+
+        path.parent.mkdir(parents=True, exist_ok=True)
+        git.worktree_add(ctx.main, path, branch, start_point)
+        ctx.changed.append(f"created branch {branch} from {start_point}")
+        ctx.changed.append(f"added worktree {path}")
+        git.config_set(ctx.main, f"branch.{branch}.{BASE_CONFIG_KEY}", base)
+
+        if link_paths:
+            _write_links(ctx, path, link_paths)
 
     if not no_setup:
         for command in load_repo_config(path).worktree.setup:
@@ -363,37 +364,38 @@ def sync(ctx: Context, branch: str | None = None) -> SyncResult:
             code="dirty_worktree",
         )
 
-    git.fetch(wt.path)
-    pr = ctx.github.pr_for_branch(branch)
-    if (
-        pr
-        and git.config_get(wt.path, f"branch.{branch}.merge")
-        and not git.remote_branch_exists(wt.path, branch)
-        and _pr_finishes(wt.path, branch, pr)
-    ):
-        raise RkError(
-            f"origin/{branch} is gone and PR #{pr.number} is {pr_state(pr)}, so {branch} is "
-            f"finished: not pushing it back. Run `rk wt done {branch}` to remove it.",
-            code="branch_finished",
+    with lock.repo_lock(wt.path, command="wt sync", say=ctx.say):
+        git.fetch(wt.path)
+        pr = ctx.github.pr_for_branch(branch)
+        if (
+            pr
+            and git.config_get(wt.path, f"branch.{branch}.merge")
+            and not git.remote_branch_exists(wt.path, branch)
+            and _pr_finishes(wt.path, branch, pr)
+        ):
+            raise RkError(
+                f"origin/{branch} is gone and PR #{pr.number} is {pr_state(pr)}, so {branch} is "
+                f"finished: not pushing it back. Run `rk wt done {branch}` to remove it.",
+                code="branch_finished",
+            )
+        remote_before = (
+            git.out(["rev-parse", f"origin/{branch}"], wt.path)
+            if git.remote_branch_exists(wt.path, branch)
+            else None
         )
-    remote_before = (
-        git.out(["rev-parse", f"origin/{branch}"], wt.path)
-        if git.remote_branch_exists(wt.path, branch)
-        else None
-    )
-    if remote_before:
-        _merge(ctx, wt.path, branch, f"origin/{branch}")
+        if remote_before:
+            _merge(ctx, wt.path, branch, f"origin/{branch}")
 
-    if pr and pr.state == "open":
-        base, why = pr.base_ref, f"the base of PR #{pr.number}"
-    elif recorded := git.config_get(wt.path, f"branch.{branch}.{BASE_CONFIG_KEY}"):
-        base, why = recorded, "the base it was started from (no open PR)"
-    else:
-        base, why = config.default_base, f"the {config.profile} default (no open PR)"
-    if not git.remote_branch_exists(wt.path, base):
-        raise RkError(f"base branch {base} ({why}) not found on origin", code="base_missing")
-    ctx.say(f"Merging origin/{base}: {why}")
-    _merge(ctx, wt.path, branch, f"origin/{base}")
+        if pr and pr.state == "open":
+            base, why = pr.base_ref, f"the base of PR #{pr.number}"
+        elif recorded := git.config_get(wt.path, f"branch.{branch}.{BASE_CONFIG_KEY}"):
+            base, why = recorded, "the base it was started from (no open PR)"
+        else:
+            base, why = config.default_base, f"the {config.profile} default (no open PR)"
+        if not git.remote_branch_exists(wt.path, base):
+            raise RkError(f"base branch {base} ({why}) not found on origin", code="base_missing")
+        ctx.say(f"Merging origin/{base}: {why}")
+        _merge(ctx, wt.path, branch, f"origin/{base}")
 
     if config.worktree.check:
         try:
@@ -412,22 +414,23 @@ def sync(ctx: Context, branch: str | None = None) -> SyncResult:
                 code=exc.code,
             ) from None
 
-    head = git.out(["rev-parse", "HEAD"], wt.path)
-    pushed = head != remote_before
-    if pushed:
-        result = git.push(wt.path, branch)
-        if not result.ok:
-            raise RkError(
-                f"push of {branch} was rejected (origin/{branch} moved). "
-                f"Run `rk wt sync` again.\n{result.detail}",
-                code="push_rejected",
-            )
-        ctx.changed.append(f"pushed {branch} to origin")
+    with lock.repo_lock(wt.path, command="wt sync", say=ctx.say):
+        head = git.out(["rev-parse", "HEAD"], wt.path)
+        pushed = head != remote_before
+        if pushed:
+            result = git.push(wt.path, branch)
+            if not result.ok:
+                raise RkError(
+                    f"push of {branch} was rejected (origin/{branch} moved). "
+                    f"Run `rk wt sync` again.\n{result.detail}",
+                    code="push_rejected",
+                )
+            ctx.changed.append(f"pushed {branch} to origin")
 
-    label = config.update_prs.conflict_label
-    if pr and pr.state == "open" and label in pr.labels:
-        ctx.github.remove_label(pr.number, label)
-        ctx.changed.append(f"removed {label} from PR #{pr.number}")
+        label = config.update_prs.conflict_label
+        if pr and pr.state == "open" and label in pr.labels:
+            ctx.github.remove_label(pr.number, label)
+            ctx.changed.append(f"removed {label} from PR #{pr.number}")
     ctx.say(f"{branch} is in sync with origin/{base}")
     return SyncResult(branch, base, pushed)
 
@@ -515,130 +518,135 @@ def done(
     delete_unpushed: bool = False,
 ) -> DoneResult:
     branch = _resolve_branch(ctx, branch)
-    wt = git.worktree_for_branch(ctx.main, branch)
-    if wt is None:
-        raise RkError(
-            f"{branch} has no worktree in {ctx.owner}/{ctx.repo}: nothing to remove",
-            code="no_worktree",
-        )
-    if wt.path.resolve() == ctx.main.resolve():
-        raise RkError(
-            f"{branch} is checked out in the main checkout, which rk never removes",
-            code="main_checkout",
-        )
-    if not _inside(wt.path, ctx.repo_root_dir):
-        raise RkError(
-            f"the worktree for {branch} ({wt.path}) isn't under {ctx.repo_root_dir}, so rk "
-            "didn't create it for this repo. Remove it with `git worktree remove` if intended.",
-            code="outside_worktree_root",
-        )
-    if _inside(ctx.cwd, wt.path):
-        raise RkError(
-            f"run `rk wt done` from outside the worktree being removed, "
-            f"such as the main checkout: {ctx.main}",
-            code="inside_target",
-        )
-
-    git.fetch(ctx.main)
-    problems: list[Problem] = []
-    pr = ctx.github.pr_for_branch(branch)
-    config = load_repo_config(wt.path)
-    if (
-        not allow_unmerged
-        and not (pr and _pr_finishes(ctx.main, branch, pr))
-        and not (pr is None and _nothing_beyond_base(ctx.main, branch, config))
-    ):
-        if pr is None:
-            what = "no PR was found"
-        elif pr.finished:
-            what = (
-                f"PR #{pr.number} is {pr_state(pr)} but doesn't contain the latest commit of "
-                f"{branch} (an older PR of the same branch name?)"
-            )
-        else:
-            what = f"PR #{pr.number} is still open"
-        problems.append(
-            Problem("unmerged", f"{what} (--allow-unmerged removes it anyway)", "--allow-unmerged")
-        )
-    unpushed = git.unpushed_commits(ctx.main, branch)
-    if unpushed and not delete_unpushed:
-        problems.append(
-            Problem(
-                "unpushed",
-                f"{len(unpushed)} unpushed commit(s) (--delete-unpushed loses them):\n"
-                + "\n".join(f"      {line}" for line in unpushed[:20]),
-                "--delete-unpushed",
-            )
-        )
-
-    # A directory already gone means an earlier run got that far: only Git's record is left.
-    present = wt.path.is_dir()
-    if present:
-        for name in config.worktree.env_dirs:
-            tracked = git.tracked_files(wt.path, name.replace("\\", "/").strip("/"))
-            if tracked:
-                raise RkError(
-                    f"refusing to remove {branch}: `[worktree].env_dirs` entry {name!r} holds "
-                    f"{len(tracked)} file(s) Git tracks (such as {tracked[0]}), and rk deletes env "
-                    "dirs. Take it out of env_dirs in .repo-kit.toml.",
-                    code="env_dir_tracked",
-                )
-        # The env dirs are rk's to remove: an untracked .venv is not work that could be lost.
-        dirty = git.status_porcelain(wt.path, exclude=config.worktree.env_dirs)
-        if git.git_path(wt.path, _REMOVING_MARKER).exists():
-            # An earlier run started removing and stopped: the files it deleted show as deleted.
-            dirty = [line for line in dirty if not line.startswith((" D", "D "))]
-        if dirty and not discard_changes:
-            problems.append(
-                Problem(
-                    "dirty_worktree",
-                    f"{len(dirty)} uncommitted or untracked change(s) (--discard-changes loses "
-                    "them):\n" + "\n".join(f"      {line}" for line in dirty[:20]),
-                    "--discard-changes",
-                )
-            )
-        ignored = _ignored_outside(git.ignored_paths(wt.path), config.worktree.env_dirs)
-        if ignored:
-            problems.append(
-                Problem(
-                    "ignored_files",
-                    f"{len(ignored)} ignored file(s) that removing the worktree would delete "
-                    "(move or delete them first; there is no override):\n"
-                    + "\n".join(f"      {line}" for line in ignored[:20]),
-                )
-            )
-    if problems:
-        listing = "\n".join(f"  - {p.message}" for p in problems)
-        raise RkError(f"refusing to remove {branch}:\n{listing}", problems=problems)
-
-    # Every check has passed. Remove the parts that fail on Windows file locks first, and leave a
-    # marker before the step that deletes tracked files, so a rerun after a failure there is clean.
-    if present:
-        links = wt.path / LOCAL_CONFIG_NAME
-        if links.exists():
-            links.unlink()
-            ctx.changed.append(f"removed links ({LOCAL_CONFIG_NAME})")
-        for name in config.worktree.env_dirs:
-            env_dir = wt.path / name
-            if env_dir.is_dir() and _inside(env_dir, wt.path):
-                _remove_env_dir(env_dir)
-                ctx.changed.append(f"removed {env_dir}")
-        git.git_path(wt.path, _REMOVING_MARKER).write_text("removing\n", encoding="utf-8")
-        try:
-            git.worktree_remove(ctx.main, wt.path, force=True)
-        except git.GitError as exc:
+    with lock.repo_lock(ctx.main, command="wt done", say=ctx.say):
+        wt = git.worktree_for_branch(ctx.main, branch)
+        if wt is None:
             raise RkError(
-                f"couldn't remove the worktree {wt.path}; something may be using a file in it "
-                "(an editor, terminal or running program). Close it, then run `rk wt done` again; "
-                f"files already deleted from it are expected.\n{exc}",
-                code="remove_failed",
-            ) from exc
-        ctx.changed.append(f"removed worktree {wt.path}")
-    git.worktree_prune(ctx.main)
-    # -D, not -d: whether the work is safe was checked above against every remote ref (a merged
-    # PR's commits live on its base), which `-d` can't see from the main checkout's HEAD.
-    git.branch_delete(ctx.main, branch, force=True)
-    ctx.changed.append(f"deleted local branch {branch}")
+                f"{branch} has no worktree in {ctx.owner}/{ctx.repo}: nothing to remove",
+                code="no_worktree",
+            )
+        if wt.path.resolve() == ctx.main.resolve():
+            raise RkError(
+                f"{branch} is checked out in the main checkout, which rk never removes",
+                code="main_checkout",
+            )
+        if not _inside(wt.path, ctx.repo_root_dir):
+            raise RkError(
+                f"the worktree for {branch} ({wt.path}) isn't under {ctx.repo_root_dir}, so rk "
+                "didn't create it for this repo. Remove it with `git worktree remove` if intended.",
+                code="outside_worktree_root",
+            )
+        if _inside(ctx.cwd, wt.path):
+            raise RkError(
+                f"run `rk wt done` from outside the worktree being removed, "
+                f"such as the main checkout: {ctx.main}",
+                code="inside_target",
+            )
+
+        git.fetch(ctx.main)
+        problems: list[Problem] = []
+        pr = ctx.github.pr_for_branch(branch)
+        config = load_repo_config(wt.path)
+        if (
+            not allow_unmerged
+            and not (pr and _pr_finishes(ctx.main, branch, pr))
+            and not (pr is None and _nothing_beyond_base(ctx.main, branch, config))
+        ):
+            if pr is None:
+                what = "no PR was found"
+            elif pr.finished:
+                what = (
+                    f"PR #{pr.number} is {pr_state(pr)} but doesn't contain the latest commit of "
+                    f"{branch} (an older PR of the same branch name?)"
+                )
+            else:
+                what = f"PR #{pr.number} is still open"
+            problems.append(
+                Problem(
+                    "unmerged", f"{what} (--allow-unmerged removes it anyway)", "--allow-unmerged"
+                )
+            )
+        unpushed = git.unpushed_commits(ctx.main, branch)
+        if unpushed and not delete_unpushed:
+            problems.append(
+                Problem(
+                    "unpushed",
+                    f"{len(unpushed)} unpushed commit(s) (--delete-unpushed loses them):\n"
+                    + "\n".join(f"      {line}" for line in unpushed[:20]),
+                    "--delete-unpushed",
+                )
+            )
+
+        # A directory already gone means an earlier run got that far: only Git's record is left.
+        present = wt.path.is_dir()
+        if present:
+            for name in config.worktree.env_dirs:
+                tracked = git.tracked_files(wt.path, name.replace("\\", "/").strip("/"))
+                if tracked:
+                    raise RkError(
+                        f"refusing to remove {branch}: `[worktree].env_dirs` entry {name!r} holds "
+                        f"{len(tracked)} file(s) Git tracks (such as {tracked[0]}), and rk deletes "
+                        "env dirs. Take it out of env_dirs in .repo-kit.toml.",
+                        code="env_dir_tracked",
+                    )
+            # The env dirs are rk's to remove: an untracked .venv is not work that could be lost.
+            dirty = git.status_porcelain(wt.path, exclude=config.worktree.env_dirs)
+            if git.git_path(wt.path, _REMOVING_MARKER).exists():
+                # An earlier run started removing and stopped: the files it deleted show as deleted.
+                dirty = [line for line in dirty if not line.startswith((" D", "D "))]
+            if dirty and not discard_changes:
+                problems.append(
+                    Problem(
+                        "dirty_worktree",
+                        f"{len(dirty)} uncommitted or untracked change(s) (--discard-changes loses "
+                        "them):\n" + "\n".join(f"      {line}" for line in dirty[:20]),
+                        "--discard-changes",
+                    )
+                )
+            ignored = _ignored_outside(git.ignored_paths(wt.path), config.worktree.env_dirs)
+            if ignored:
+                problems.append(
+                    Problem(
+                        "ignored_files",
+                        f"{len(ignored)} ignored file(s) that removing the worktree would delete "
+                        "(move or delete them first; there is no override):\n"
+                        + "\n".join(f"      {line}" for line in ignored[:20]),
+                    )
+                )
+        if problems:
+            listing = "\n".join(f"  - {p.message}" for p in problems)
+            raise RkError(f"refusing to remove {branch}:\n{listing}", problems=problems)
+
+        # Every check has passed. Remove the parts that fail on Windows file locks first, and
+        # leave a marker before the step that deletes tracked files, so a rerun after a failure
+        # there is clean.
+        if present:
+            links = wt.path / LOCAL_CONFIG_NAME
+            if links.exists():
+                links.unlink()
+                ctx.changed.append(f"removed links ({LOCAL_CONFIG_NAME})")
+            for name in config.worktree.env_dirs:
+                env_dir = wt.path / name
+                if env_dir.is_dir() and _inside(env_dir, wt.path):
+                    _remove_env_dir(env_dir)
+                    ctx.changed.append(f"removed {env_dir}")
+            git.git_path(wt.path, _REMOVING_MARKER).write_text("removing\n", encoding="utf-8")
+            try:
+                git.worktree_remove(ctx.main, wt.path, force=True)
+            except git.GitError as exc:
+                raise RkError(
+                    f"couldn't remove the worktree {wt.path}; something may be using a file in it "
+                    "(an editor, terminal or running program). Close it, then run "
+                    "`rk wt done` again; "
+                    f"files already deleted from it are expected.\n{exc}",
+                    code="remove_failed",
+                ) from exc
+            ctx.changed.append(f"removed worktree {wt.path}")
+        git.worktree_prune(ctx.main)
+        # -D, not -d: whether the work is safe was checked above against every remote ref (a merged
+        # PR's commits live on its base), which `-d` can't see from the main checkout's HEAD.
+        git.branch_delete(ctx.main, branch, force=True)
+        ctx.changed.append(f"deleted local branch {branch}")
     return DoneResult(branch, wt.path if present else None)
 
 

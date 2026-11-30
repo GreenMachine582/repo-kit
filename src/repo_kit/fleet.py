@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 import repo_kit
-from repo_kit import bootstrap, checks, doctor, files, git, output
+from repo_kit import bootstrap, checks, doctor, files, git, lock, output
 from repo_kit.config import RepoConfig, UserConfig, load_repo_config
 from repo_kit.errors import Problem, RkError
 from repo_kit.github import GhCliGitHub, GitHub
@@ -297,30 +297,32 @@ def _upgrade_one(
     config = load_repo_config(main)
     base, branch = config.default_base, upgrade_branch(engine)
 
-    git.fetch(main)
-    github = github_for(owner, repo)
-    open_prs = [pr for pr in github.prs_for_branch(branch) if pr.state == "open"]
-    if open_prs:
-        return RepoResult(slug, Status.PR, f"#{open_prs[0].number} is already open ({branch})")
-    if git.remote_branch_exists(main, branch):
-        raise RkError(
-            f"origin/{branch} exists with no open PR: open the PR for it, or delete the branch"
-        )
+    with lock.repo_lock(main, command="fleet upgrade"):
+        git.fetch(main)
+        github = github_for(owner, repo)
+        open_prs = [pr for pr in github.prs_for_branch(branch) if pr.state == "open"]
+        if open_prs:
+            return RepoResult(slug, Status.PR, f"#{open_prs[0].number} is already open ({branch})")
+        if git.remote_branch_exists(main, branch):
+            raise RkError(
+                f"origin/{branch} exists with no open PR: open the PR for it, or delete the branch"
+            )
 
-    # A throwaway worktree cut from the remote base: the checkout itself is never read or touched.
-    with tempfile.TemporaryDirectory(prefix="rk-fleet-") as scratch:
-        work = Path(scratch) / "wt"
-        git.run(["worktree", "add", "--detach", str(work), f"origin/{base}"], main)
-        try:
-            return _upgrade_in(
-                slug, main, work, owner, repo, github, apply=apply, templates=templates,
-                resolve_sha=resolve_sha,
-                base=base, branch=branch,
-            )  # fmt: skip
-        finally:
-            git.worktree_remove(main, work, force=True)
-            if git.local_branch_exists(main, branch):
-                git.branch_delete(main, branch, force=True)  # the branch rk just made
+        # A throwaway worktree cut from the remote base: the checkout itself is never read or
+        # touched.
+        with tempfile.TemporaryDirectory(prefix="rk-fleet-") as scratch:
+            work = Path(scratch) / "wt"
+            git.run(["worktree", "add", "--detach", str(work), f"origin/{base}"], main)
+            try:
+                return _upgrade_in(
+                    slug, main, work, owner, repo, github, apply=apply, templates=templates,
+                    resolve_sha=resolve_sha,
+                    base=base, branch=branch,
+                )  # fmt: skip
+            finally:
+                git.worktree_remove(main, work, force=True)
+                if git.local_branch_exists(main, branch):
+                    git.branch_delete(main, branch, force=True)  # the branch rk just made
 
 
 def _upgrade_in(
