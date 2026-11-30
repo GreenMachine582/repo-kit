@@ -6,7 +6,8 @@ Guidance for Claude Code when working in this repository.
 
 `repo-kit` (CLI `rk`, package `repo_kit`): shared tooling for GreenMachine582's repos. It gives each Claude session its
 own worktree, keeps open PRs current with their base, and owns the files, checks, release flow, rulesets and settings
-every repo shares. Design details are in [docs/](docs/); open work and phases are in [tasks.toml](tasks.toml), rendered into [TODO.md](TODO.md).
+every repo shares. Design details are in [docs/](docs/); open work and phases are in [tasks.toml](tasks.toml),
+rendered into [TODO.md](TODO.md).
 
 ## Hard rules
 
@@ -83,6 +84,7 @@ For every Claude session or subagent working on a branch here:
   clones in `tmp_path`. Tests never touch a real repo or GitHub.
 - Commits are Conventional Commits. **PR titles are not** (merge-commit model). See [CONTRIBUTING.md](CONTRIBUTING.md).
 - A new command is declared in `cli.py` with its final arguments first, then built in its own module.
-- Docs change in the same PR as the behaviour they describe. [tasks.toml](tasks.toml) (so [TODO.md](TODO.md)) holds open work only.
+- Docs change in the same PR as the behaviour they describe. [tasks.toml](tasks.toml), and so [TODO.md](TODO.md),
+  holds open work only.
 - repo-kit manages its own files (`.repo-kit.toml`). A PR that changes `templates/` also runs `rk sync` and commits
   the result, or `pr-checks / managed-files` fails.
