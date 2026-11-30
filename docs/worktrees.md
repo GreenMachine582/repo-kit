@@ -28,7 +28,7 @@ exactly what it did, even when it stops part-way. A refusal exits 1. Without a `
 `[worktree].setup` and `.check` strings are split like a POSIX shell would (no pipes or `&&`) and run in the worktree.
 A command whose first word ends in `.sh` runs through `bash`: Git Bash on Windows, never the WSL `bash.exe`.
 
-## ▶️ `rk wt start <type/desc> [--from <branch>] [--link <pkg>=<branch>] [--no-setup] [--if-missing]`
+## ▶️ `rk wt start <type/desc> | --task <id> [--from <branch>] [--link <pkg>=<branch>] [--no-setup] [--if-missing]`
 
 1. Validate the branch name: `<type>/<description>`, with a Conventional Commits type from
    [CONTRIBUTING.md](../CONTRIBUTING.md).
@@ -43,6 +43,12 @@ A command whose first word ends in `.sh` runs through `bash`: Git Bash on Window
    (`rk-setup-done`, never in the tree).
 7. Warn if setup left files behind (see below).
 8. Print the path and the command to start Claude in it.
+
+**`--task <id>`** takes the place of the branch. rk fetches, reads the task file as it is on `origin/<base>`, and starts
+the task's branch `<type>/<id>` only if the task is `ready` (`task_not_ready` otherwise). It records
+`branch.<name>.rkTask` and returns the id as `task` in `--json`. The branch and `--task` together are a usage error.
+With `--if-missing`, rk's own worktree for that branch is reused even though the task is now in progress. See
+[tasks.md](tasks.md#starting-a-task).
 
 **`--if-missing`** is for restarts and retries, such as a crashed agent that runs the same `wt start` again. If the
 branch's worktree already exists at rk's path, it is returned (`existed: true`) instead of refused. Nothing is fetched

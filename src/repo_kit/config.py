@@ -144,7 +144,7 @@ class ExtrasConfig:
 class TasksConfig:
     # The task file (docs/tasks.md): a plain relative path from the repo root.
     file: str = "tasks.toml"
-    # A Markdown view of it that rk keeps in sync ("" = none). Validated here; written by part 2.
+    # A Markdown file with a generated tasks block that `rk tasks render` keeps in sync ("" = none).
     render: str = ""
 
 
@@ -167,6 +167,9 @@ class RepoConfig:
     extras: ExtrasConfig = field(default_factory=ExtrasConfig)
     tasks: TasksConfig = field(default_factory=TasksConfig)
     overrides: OverridesConfig = field(default_factory=OverridesConfig)
+    # Whether `.repo-kit.toml` spells out a `[tasks]` table: set by the parser, never a config key.
+    # The rulesets require `pr-checks / tasks` only for a repo that opted in.
+    tasks_set: bool = field(default=False, init=False)
 
     @property
     def default_base(self) -> str:
@@ -235,7 +238,7 @@ def _convert(value: Any, tp: Any, key: str, source: Path) -> Any:
 
 def _build(cls: type, data: dict[str, Any], source: Path, prefix: str = "") -> Any:
     hints = typing.get_type_hints(cls)
-    names = {f.name for f in dataclasses.fields(cls)}
+    names = {f.name for f in dataclasses.fields(cls) if f.init}
     unknown = sorted(set(data) - names)
     if unknown:
         keys = ", ".join(f"`{prefix}{k}`" for k in unknown)
@@ -342,6 +345,7 @@ def parse_repo_config(data: dict[str, Any], source: Path) -> RepoConfig:
     for entry in config.worktree.env_dirs:
         _check_env_dir(entry, source)
     _check_tasks(config.tasks, source)
+    object.__setattr__(config, "tasks_set", "tasks" in data)
     for path, mode in config.overrides.files.items():
         if mode != "unmanaged":
             raise ConfigError(f'{source}: `overrides.files."{path}"` must be "unmanaged"')

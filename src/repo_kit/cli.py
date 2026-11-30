@@ -56,10 +56,17 @@ def _wt_run(ctx: worktree.Context, action: str, args: argparse.Namespace) -> dic
 
     if action == "start":
         started = worktree.start_worktree(
-            ctx, args.branch, args.from_branch, args.link, args.no_setup, args.if_missing
+            ctx,
+            args.branch,
+            args.from_branch,
+            args.link,
+            args.no_setup,
+            args.if_missing,
+            task=args.task,
         )
         return {
             "branch": started.branch,
+            "task": started.task,
             "path": str(started.path),
             "base": started.base,
             "start_point": started.start_point,
@@ -375,6 +382,8 @@ def _tasks(action: str) -> Handler:
             )
         if action == "show":
             return tasks.run_show(cwd, args.id, args.json, args.offline)
+        if action == "render":
+            return tasks.run_render(cwd, args.json, args.check)
         return tasks.run_next(cwd, args.owner, args.json, args.offline)
 
     return handler
@@ -383,7 +392,9 @@ def _tasks(action: str) -> Handler:
 def _add_tasks(sub: SubParsers) -> None:
     from repo_kit.tasks import OWNERS, STATES, STATUSES
 
-    tasks = sub.add_parser("tasks", help="the task file (tasks.toml): check, list, show, next")
+    tasks = sub.add_parser(
+        "tasks", help="the task file (tasks.toml): check, list, show, next, render"
+    )
     tasks_sub = tasks.add_subparsers(dest="tasks_command", required=True, metavar="<command>")
     offline = argparse.ArgumentParser(add_help=False)
     offline.add_argument(
@@ -424,6 +435,16 @@ def _add_tasks(sub: SubParsers) -> None:
     )
     nxt.set_defaults(handler=_tasks("next"))
 
+    render = tasks_sub.add_parser(
+        "render",
+        parents=[JSON_FLAG],
+        help="write the tasks block of [tasks].render (such as TODO.md) from the task file",
+    )
+    render.add_argument(
+        "--check", action="store_true", help="write nothing: show the diff and exit 1 if it differs"
+    )
+    render.set_defaults(handler=_tasks("render"))
+
 
 def _add_worktree(sub: SubParsers) -> None:
     wt = sub.add_parser("wt", help="one branch = one worktree = one Claude session")
@@ -432,7 +453,14 @@ def _add_worktree(sub: SubParsers) -> None:
     start = wt_sub.add_parser(
         "start", parents=[JSON_FLAG], help="create a branch and its worktree, then set it up"
     )
-    start.add_argument("branch", help="branch name, as <type>/<description>")
+    start.add_argument(
+        "branch", nargs="?", help="branch name, as <type>/<description> (or use --task)"
+    )
+    start.add_argument(
+        "--task",
+        metavar="ID",
+        help="start this task from the task file, as <type>/<id>, if it is ready (no branch)",
+    )
     start.add_argument(
         "--from",
         dest="from_branch",
@@ -452,7 +480,14 @@ def _add_worktree(sub: SubParsers) -> None:
         action="store_true",
         help="if this branch's worktree already exists, return it instead of refusing",
     )
-    start.set_defaults(handler=_wt_handler("start"))
+    run_start = _wt_handler("start")
+
+    def start_handler(args: argparse.Namespace) -> int:
+        if bool(args.task) == bool(args.branch):
+            start.error("give either a branch or --task <id>, not both and not neither")
+        return run_start(args)
+
+    start.set_defaults(handler=start_handler)
 
     sync = wt_sub.add_parser(
         "sync", parents=[JSON_FLAG], help="merge the remote branch and its PR base, check, push"

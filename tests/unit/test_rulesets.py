@@ -3,11 +3,19 @@
 from __future__ import annotations
 
 import copy
+from pathlib import Path
 
 import pytest
 
-from repo_kit.config import ChecksConfig, ReleaseConfig, RepoConfig, RulesetsConfig
-from repo_kit.rulesets import State, build, canonical, diff, render
+from repo_kit.config import (
+    ChecksConfig,
+    ConfigError,
+    ReleaseConfig,
+    RepoConfig,
+    RulesetsConfig,
+    parse_repo_config,
+)
+from repo_kit.rulesets import TASKS_CHECK, State, build, canonical, diff, render
 
 ADMIN = {"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "pull_request"}
 RELEASE_APP = {"actor_id": 5058502, "actor_type": "Integration", "bypass_mode": "always"}
@@ -73,6 +81,25 @@ def test_the_default_rulesets_snapshot():
 def test_the_repos_own_checks_follow_the_pr_checks():
     dev = build(RepoConfig(checks=ChecksConfig(required=("test",))))[0]
     assert dev["rules"][3] == checks_rule(*PR_CHECKS, "test")
+
+
+def test_the_tasks_check_is_required_only_with_a_tasks_table():
+    src = Path(".repo-kit.toml")
+    plain = parse_repo_config({"checks": {"required": ["test"]}}, src)
+    assert not plain.tasks_set
+    for ruleset in build(plain)[:2]:
+        assert checks_rule(*PR_CHECKS, "test") in ruleset["rules"]
+
+    with_tasks = parse_repo_config({"tasks": {}, "checks": {"required": ["test"]}}, src)
+    assert with_tasks.tasks_set
+    for ruleset in build(with_tasks)[:2]:
+        assert checks_rule(*PR_CHECKS, TASKS_CHECK, "test") in ruleset["rules"]
+    assert TASKS_CHECK == "pr-checks / tasks"
+
+
+def test_a_tasks_set_flag_is_not_a_config_key():
+    with pytest.raises(ConfigError, match="tasks_set"):
+        parse_repo_config({"tasks_set": True}, Path(".repo-kit.toml"))
 
 
 def test_signed_commits_can_be_turned_off():

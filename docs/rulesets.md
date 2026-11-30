@@ -23,6 +23,7 @@ Rulesets are built in `rulesets.py` and settings in `settings.py`, as Python dic
 | `[release].app` (`[release].app_id`) | Always, when `[release].back_merge` is set: the back-merge after a release ([checks-and-release.md](checks-and-release.md#releaseyml)) | None | Always: it creates the tags |
 
 Required checks are `pr-checks / commits`, `pr-checks / pr-title` and `pr-checks / managed-files`, then
+`pr-checks / tasks` only when `.repo-kit.toml` has a `[tasks]` table (a repo without one sees no drift), then
 `[checks].required` ([checks-and-release.md](checks-and-release.md#check-names-and-rulesets-stay-in-step)). Each is
 pinned to the GitHub Actions App (`integration_id` 15368), so a status posted by anything else doesn't count.
 
