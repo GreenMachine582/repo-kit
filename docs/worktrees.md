@@ -28,7 +28,7 @@ exactly what it did, even when it stops part-way. A refusal exits 1. Without a `
 `[worktree].setup` and `.check` strings are split like a POSIX shell would (no pipes or `&&`) and run in the worktree.
 A command whose first word ends in `.sh` runs through `bash`: Git Bash on Windows, never the WSL `bash.exe`.
 
-## ▶️ `rk wt start <type/desc> [--from <branch>] [--link <pkg>=<branch>] [--no-setup]`
+## ▶️ `rk wt start <type/desc> [--from <branch>] [--link <pkg>=<branch>] [--no-setup] [--if-missing]`
 
 1. Validate the branch name: `<type>/<description>`, with a Conventional Commits type from
    [CONTRIBUTING.md](../CONTRIBUTING.md).
@@ -39,8 +39,31 @@ A command whose first word ends in `.sh` runs through `bash`: Git Bash on Window
 4. Add the worktree.
 5. Apply links (see below).
 6. Run `[worktree].setup` (idempotent), unless `--no-setup`. If it fails, the worktree stays; fix the command and run
-   it there by hand.
-7. Print the path and the command to start Claude in it.
+   it there by hand. Once every command has succeeded, rk records that in a marker in the worktree's git dir
+   (`rk-setup-done`, never in the tree).
+7. Warn if setup left files behind (see below).
+8. Print the path and the command to start Claude in it.
+
+**`--if-missing`** is for restarts and retries, such as a crashed agent that runs the same `wt start` again. If the
+branch's worktree already exists at rk's path, it is returned (`existed: true`) instead of refused. Nothing is fetched
+or re-created, and `changed` stays empty unless something needed repair:
+
+- A missing `branch.<name>.rkBase` (a crash between adding the worktree and recording the base) is set again.
+- `--link` rewrites the links file, as the first run did.
+- Setup runs again only if the marker is missing (a crash mid-setup); otherwise the result says
+  `setup: "already_done"`. `--no-setup` still skips it.
+- A `--from` that differs from the recorded base is refused (`base_mismatch`): you asked for a different branch than
+  the one that exists.
+
+Everything else refuses as before: a branch with no worktree, or checked out somewhere other than rk's path
+(`branch_exists`), or a path that isn't this branch's worktree (`path_exists`). It is not an override, and unattended
+mode doesn't change it.
+
+**Setup should leave a clean tree.** After setup runs, rk checks for untracked or modified files (outside
+`[worktree].env_dirs`) and for ignored files outside the env dirs. They look like the agent's own work, so `wt sync`
+refuses on the first (`dirty_worktree`) and `wt done` on both. This is a warning, not a refusal: the worktree is usable.
+The fix is to commit the file, add it to `.gitignore` (for the second case, put the folder in `[worktree].env_dirs`).
+With `--json` they are listed in `result.setup_left`, and the warning goes to stderr.
 
 ## 🔄 `rk wt sync [branch]`
 

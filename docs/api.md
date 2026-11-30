@@ -18,6 +18,11 @@ exit-code contract. Nothing needs scraping from text.
 | `rk wt list --json` | [wt-list.json](../src/repo_kit/schemas/wt-list.json) |
 | `rk fleet list --json` | [fleet-list.json](../src/repo_kit/schemas/fleet-list.json) |
 
+`wt start`'s `result` has `branch`, `path`, `base` and `start_point`, plus `existed` (true when `--if-missing` returned
+a worktree that was already there), `setup` (`ran`, `skipped` or `already_done`) and `setup_left`
+(`{"changed": [...], "ignored": [...]}`: files setup left that would make `wt sync` or `wt done` refuse; both empty
+when the tree is clean).
+
 `rk doctor --json` and `rk status --json` keep their own `schema_version: 1` documents for now. Moving them, and the
 other commands, onto the envelope is planned (see [TODO.md](../TODO.md)).
 
@@ -66,6 +71,7 @@ The same codes apply without `--json`, where the message goes to stderr.
 |---|---|---|
 | `invalid_branch`, `invalid_link` | `wt start` | |
 | `branch_exists`, `path_exists` | `wt start` | |
+| `base_mismatch` | `wt start --if-missing` | |
 | `base_missing` | `wt start`, `wt sync` | |
 | `link_missing` | `wt start --link` | |
 | `setup_failed`, `check_failed` | `wt start`, `wt sync` | |
