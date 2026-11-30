@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "rk/1/wt-list",
+  "title": "result of rk wt list",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "worktrees",
+    "prs_known",
+    "note"
+  ],
+  "properties": {
+    "prs_known": {
+      "type": "boolean"
+    },
+    "note": {
+      "type": "string"
+    },
+    "worktrees": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "branch",
+          "path",
+          "pr",
+          "pr_known",
+          "uncommitted",
+          "unpushed"
+        ],
+        "properties": {
+          "branch": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "pr_known": {
+            "type": "boolean"
+          },
+          "uncommitted": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "unpushed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "pr": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "required": [
+              "number",
+              "state"
+            ],
+            "properties": {
+              "number": {
+                "type": "integer"
+              },
+              "state": {
+                "enum": [
+                  "open",
+                  "draft",
+                  "merged",
+                  "closed"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

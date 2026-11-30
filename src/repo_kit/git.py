@@ -12,7 +12,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from repo_kit.errors import RkError
+from repo_kit.errors import EnvironmentProblem, RkError
 
 # The oldest Git rk supports. Everything rk runs (`worktree add -b`, `worktree list --porcelain`,
 # `merge --no-edit`, `rev-list --not --remotes`, `push -u`) works well before this; 2.38 is the
@@ -27,6 +27,12 @@ _SHA = re.compile(r"[0-9a-f]{40}")
 
 class GitError(RkError):
     """A git command failed."""
+
+
+class GitEnvironmentError(GitError, EnvironmentProblem):
+    """Git itself is missing, or the remote can't be reached (exit 3)."""
+
+    exit_code = 3
 
 
 def run(args: list[str], cwd: Path, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -64,7 +70,7 @@ def version(cwd: Path) -> tuple[int, int]:
     try:
         return parse_version(out(["--version"], cwd))
     except FileNotFoundError as exc:
-        raise GitError("git is not on PATH") from exc
+        raise GitEnvironmentError("git is not on PATH", code="git_missing") from exc
 
 
 def require_version(cwd: Path) -> None:
@@ -95,9 +101,11 @@ def resolve_release_sha(version: str, remote: str = REPO_KIT_REMOTE) -> str:
             env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
         )
     except FileNotFoundError as exc:
-        raise GitError("git is not on PATH") from exc
+        raise GitEnvironmentError("git is not on PATH", code="git_missing") from exc
     except subprocess.TimeoutExpired:
-        raise GitError(f"`git ls-remote {remote}` timed out") from None
+        raise GitEnvironmentError(
+            f"`git ls-remote {remote}` timed out", code="remote_unreachable"
+        ) from None
     if proc.returncode != 0:
         detail = (proc.stderr or proc.stdout).strip()
         raise GitError(f"can't reach {remote} to resolve v{version}:\n{detail}")
@@ -157,7 +165,12 @@ def parse_owner_repo(url: str) -> tuple[str, str]:
 
 
 def fetch(cwd: Path, remote: str = "origin") -> None:
-    run(["fetch", "--prune", remote], cwd)
+    try:
+        run(["fetch", "--prune", remote], cwd)
+    except GitEnvironmentError:
+        raise
+    except GitError as exc:
+        raise GitEnvironmentError(str(exc), code="fetch_failed") from exc
 
 
 def ref_exists(cwd: Path, ref: str) -> bool:

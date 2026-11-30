@@ -12,6 +12,9 @@
 | `rk fleet configure [--dry-run] [--replace-key]` | `rk configure` in each repo, asking `Configure <repo>? [y/N]` before each one | GitHub (labels, variables, key secrets), as `rk configure` does |
 | `rk fleet upgrade [--apply]` | A dry run by default; with `--apply`, one `rk upgrade` PR per repo | A branch and a PR per repo |
 
+`rk fleet list --json` prints the registry as an `rk/1` document ([docs/api.md](api.md)): each repo's `slug`, `path`,
+`status` and `detail`.
+
 Every command takes `--repo OWNER/NAME` (repeatable) to run on some of the repos. `rk fleet github apply` doesn't
 exist: `github apply` stays a per-repo, per-person step that shows its diff and asks.
 

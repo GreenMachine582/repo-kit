@@ -88,18 +88,6 @@ def render(report: Report) -> str:
     return "\n".join(lines)
 
 
-def _worktree_dict(st: WorktreeStatus, prs_known: bool) -> dict[str, object]:
-    pr = {"number": st.pr.number, "state": worktree.pr_state(st.pr)} if st.pr is not None else None
-    return {
-        "branch": st.branch,
-        "path": str(st.path),
-        "pr": pr,
-        "pr_known": prs_known,
-        "uncommitted": st.uncommitted,  # null: the directory is gone
-        "unpushed": st.unpushed,
-    }
-
-
 def to_json(report: Report) -> str:
     """The same data as `render`, for tools: `ok` is False only if a doctor check FAILed."""
     known = not report.worktrees_note
@@ -108,7 +96,7 @@ def to_json(report: Report) -> str:
         "ok": report.ok,
         "repo": report.repo,
         "pin": {"version": report.pin, "rk": report.engine, "matches": report.pin_matches},
-        "worktrees": [_worktree_dict(st, known) for st in report.worktrees],
+        "worktrees": [worktree.worktree_dict(st, known) for st in report.worktrees],
         "worktrees_note": report.worktrees_note,
         "doctor": {
             "counts": report.counts,
