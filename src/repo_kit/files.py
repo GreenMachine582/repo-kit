@@ -22,7 +22,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 import repo_kit
-from repo_kit import git
+from repo_kit import git, lock
 from repo_kit.config import RepoConfig, load_repo_config
 from repo_kit.errors import RkError
 
@@ -956,6 +956,22 @@ def run_sync(
     pinned by commit. A writing sync with no recorded commit for the pin resolves it (through
     `resolve_sha`, as `install` does) and records it; `--check` never resolves, it fails."""
     git.require_version(cwd)
+    if check:  # a read: no lock
+        return _run_sync(cwd, check, changed, say, root, adopt, confirm, resolve_sha)
+    with lock.repo_lock(cwd, command="sync", say=say):
+        return _run_sync(cwd, check, changed, say, root, adopt, confirm, resolve_sha)
+
+
+def _run_sync(
+    cwd: Path,
+    check: bool,
+    changed: list[str],
+    say: Callable[[str], None],
+    root: Path | None,
+    adopt: bool,
+    confirm: Callable[[str], bool] | None,
+    resolve_sha: Callable[[str], str] | None,
+) -> int:
     repo_root = git.toplevel(cwd)
     config = load_repo_config(repo_root)
     require_pin(config)

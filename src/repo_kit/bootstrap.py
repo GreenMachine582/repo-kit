@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 import repo_kit
-from repo_kit import files, git
+from repo_kit import files, git, lock
 from repo_kit.config import (
     REPO_CONFIG_NAME,
     ProjectConfig,
@@ -661,7 +661,10 @@ def upgrade(
 def run_upgrade(cwd: Path, version: str | None, *, changed: list[str]) -> None:
     """The command: move the pin of the checkout `cwd` is in."""
     repo_root, _url, owner, repo = _origin(cwd)
-    upgrade(repo_root, owner, repo, version, changed=changed, resolve_sha=git.resolve_release_sha)
+    with lock.repo_lock(repo_root, command="upgrade"):
+        upgrade(
+            repo_root, owner, repo, version, changed=changed, resolve_sha=git.resolve_release_sha
+        )
 
 
 def bootstrap(

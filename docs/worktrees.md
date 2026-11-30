@@ -108,6 +108,23 @@ fix/typo     #9 merged  1 uncommitted, 2 unpushed  ~/dev/wt/GreenMachine582-phot
 A worktree whose PR is merged or closed is ready for `rk wt done`; `rk doctor` reports those as stale. `rk status`
 shows these rows next to doctor's result ([adoption.md](adoption.md#status)).
 
+## 🧵 Running agents in parallel
+
+Several agents can run `rk wt start|sync|done` on one repo at once: rk's writes to the shared Git directory (fetch,
+worktree records, branch creation, `git config`) take a per-repo lock, `<git-common-dir>/rk.lock`, the same file from
+the main checkout and every worktree. A second writer waits (up to `RK_LOCK_TIMEOUT` seconds, default 120, `0` to
+refuse at once), then fails with the `repo_locked` code and names the holder; see [api.md](api.md#write-lock).
+
+- **Locked:** `wt start` from its fetch to the worktree and links being made; `wt sync` around its fetch and merges, and
+  again around its push; all of `wt done`; and the other writes (`rk sync`, `rk upgrade`, `rk branches prune --apply`,
+  `rk fleet upgrade`).
+- **Not locked:** `[worktree].setup` and `[worktree].check`. They run for minutes in the worktree's own files, and
+  holding the lock would make every agent wait on them. Reads (`wt list`, `status`, `doctor`) never lock.
+- **A crash can't leave it locked.** It is an OS file lock, so it is released when the holding process exits or dies.
+  The note in the file (command, pid, host) is only there to say who holds it.
+- **One OS kernel only.** The lock doesn't work between a container and its host: run every `rk` for a repo on the host,
+  or every one in the container, not both.
+
 ## 🔗 Local GTH mode
 
 A worktree can run against local worktrees of the GTH packages instead of their pins, with
