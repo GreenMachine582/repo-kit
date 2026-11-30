@@ -311,3 +311,26 @@ def test_configure_with_no_terminal_changes_nothing(make_repo, monkeypatch):
     )
     assert code == 0
     assert ran == []
+
+
+def test_list_json_is_the_registry(make_repo, tmp_path):
+    from jsonschema import Draft202012Validator
+
+    schemas = Path(repo_kit.__file__).parent / "schemas"
+    a = make_repo("a")
+    missing = tmp_path / "nowhere"
+    said: list[str] = []
+    code = fleet.run_list(user_config(a=a, b=missing), say=said.append, as_json=True)
+
+    (text,) = said
+    doc = json.loads(text)
+    for name, instance in (("envelope.json", doc), ("fleet-list.json", doc["result"])):
+        schema = json.loads((schemas / name).read_text(encoding="utf-8"))
+        Draft202012Validator(schema).validate(instance)
+    assert code == 1 and doc["ok"] is False and doc["command"] == "fleet list"
+    assert [(r["slug"], r["status"]) for r in doc["result"]["repos"]] == [
+        ("local/a", "OK"),
+        ("local/b", "FAIL"),
+    ]
+    assert doc["result"]["repos"][0]["path"] == str(a)
+    assert [e["code"] for e in doc["errors"]] == ["repo_unusable"]

@@ -1,0 +1,89 @@
+[← Back to README](../README.md)
+
+# 🔌 The rk API
+
+What a tool (such as Mission Control) can rely on when it drives `rk`: one JSON envelope, stable error codes and a fixed
+exit-code contract. Nothing needs scraping from text.
+
+## Which commands
+
+`--json` prints one `rk/1` document on stdout and nothing else. Progress text, and the output of `[worktree].setup` and
+`check` commands, goes to stderr. The `Changed:` list is the document's `changed`.
+
+| Command | `result` schema |
+|---|---|
+| `rk wt start --json` | [wt-start.json](../src/repo_kit/schemas/wt-start.json) |
+| `rk wt sync --json` | [wt-sync.json](../src/repo_kit/schemas/wt-sync.json) |
+| `rk wt done --json` | [wt-done.json](../src/repo_kit/schemas/wt-done.json) |
+| `rk wt list --json` | [wt-list.json](../src/repo_kit/schemas/wt-list.json) |
+| `rk fleet list --json` | [fleet-list.json](../src/repo_kit/schemas/fleet-list.json) |
+
+`rk doctor --json` and `rk status --json` keep their own `schema_version: 1` documents for now. Moving them, and the
+other commands, onto the envelope is planned (see [TODO.md](../TODO.md)).
+
+## The envelope
+
+```json
+{
+  "schema": "rk/1",
+  "command": "wt done",
+  "ok": false,
+  "changed": [],
+  "result": null,
+  "errors": [
+    {"code": "unpushed", "message": "1 unpushed commit(s) (--delete-unpushed loses them): ...", "override": "--delete-unpushed"}
+  ]
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `schema` | Always `rk/1` |
+| `command` | The command, such as `wt start` |
+| `ok` | `true` if the command did what was asked |
+| `changed` | What it changed, in order, even when it then failed |
+| `result` | The command's result object, or `null` on a failure |
+| `errors` | Empty when `ok`. Each has a stable `code`, a `message` for people, and `override`: the flag that would allow the refused thing, or `null` |
+
+The schemas ([envelope.json](../src/repo_kit/schemas/envelope.json) and the table above) are draft 2020-12 and ship in
+the wheel under `repo_kit/schemas`. `rk wt done` collects every reason it refuses, so `errors` can hold several.
+Overrides are for a person to choose: rk's own skills and tools never pass them unasked.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Done (`ok` is true) |
+| 1 | rk refused or the command failed: see `errors` |
+| 2 | Usage error (bad arguments), before anything ran |
+| 3 | The environment is the problem: `git`, `gh` or Git Bash is missing, or the remote can't be reached |
+
+The same codes apply without `--json`, where the message goes to stderr.
+
+## Error codes
+
+| Code | Raised by | Override |
+|---|---|---|
+| `invalid_branch`, `invalid_link` | `wt start` | |
+| `branch_exists`, `path_exists` | `wt start` | |
+| `base_missing` | `wt start`, `wt sync` | |
+| `link_missing` | `wt start --link` | |
+| `setup_failed`, `check_failed` | `wt start`, `wt sync` | |
+| `not_on_branch`, `no_worktree` | `wt sync`, `wt done` | |
+| `dirty_worktree` | `wt sync`; `wt done` | `--discard-changes` (`wt done` only) |
+| `merge_conflict`, `push_rejected` | `wt sync` | |
+| `branch_finished` | `wt sync` | |
+| `main_checkout`, `outside_worktree_root`, `inside_target` | `wt done` | |
+| `unmerged` | `wt done` | `--allow-unmerged` |
+| `unpushed` | `wt done` | `--delete-unpushed` |
+| `ignored_files`, `env_dir_tracked`, `remove_failed` | `wt done` | |
+| `repo_unusable` | `fleet list` (one per repo that isn't its checkout) | |
+| `git_missing`, `gh_missing`, `bash_missing`, `fetch_failed`, `remote_unreachable` | any (exit 3) | |
+| `refused` | a refusal that has no code of its own yet | |
+| `environment` | an environment problem with no code of its own yet | |
+
+## Stability
+
+Before 1.0, changes inside `rk/1` are additive: new keys, new error codes and new commands, never a renamed or removed
+key. A breaking change moves to `rk/2`. Read the keys you need and ignore the rest. Error codes are the thing to branch
+on; `message` is for people and can change.

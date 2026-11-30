@@ -6,6 +6,9 @@
 skills (`worktree-start`, `worktree-sync`, `worktree-done`) are thin wrappers around these commands; `rk wt list`
 shows every worktree at a glance.
 
+`start`, `sync`, `done` and `list` take `--json`: one `rk/1` document on stdout, with setup and check output sent to
+stderr. See [docs/api.md](api.md).
+
 ## 📁 Paths
 
 ```
