@@ -31,6 +31,8 @@ packages = ["src/repo_kit"]
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+# The repo starters hold `${package}` placeholders, so they aren't Python until rendered.
+extend-exclude = ["templates/starters"]
 
 [tool.ruff.lint]
 # B: likely bugs. SIM: simplifications. PTH: paths go through pathlib. S: security (bandit).

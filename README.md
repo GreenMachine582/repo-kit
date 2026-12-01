@@ -115,6 +115,7 @@ uv pip install -e ".[dev]"
 | [docs/containers.md](docs/containers.md) | 🐳 Running rk in a container: paths, config, gh auth and the lock |
 | [docs/rulesets.md](docs/rulesets.md) | 🔒 Rulesets, repo settings and branch pruning |
 | [docs/adoption.md](docs/adoption.md) | 📦 Install, upgrade, versioning and per-repo changes |
+| [docs/starters.md](docs/starters.md) | 🌱 Repo starters (`python-lib`, `python-service`) that new repos begin from |
 | [docs/testing.md](docs/testing.md) | 🧪 Unit tests, Git and file sync scenarios, pilot checks |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | 🩺 What to do when `rk` refuses or reports drift |
 

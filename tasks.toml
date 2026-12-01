@@ -43,6 +43,16 @@ title = "1.0: rk as the agent API, 0.7"
 order = 7
 done_when = "every command MC calls has `--json` on the envelope."
 
+[phases.repo-new]
+title = "Repo creation: `rk new` and adopt"
+order = 8
+summary = """
+Moved from Mission Control (mission-control#18): creating and adopting repos belongs here, next to `rk bootstrap`, so
+MC's factory works through repos that come ready. The starters and their renderer are already here
+([docs/starters.md](docs/starters.md)).
+"""
+done_when = "`rk new` makes a bootstrapped repo from a starter, with a first `tasks.toml`."
+
 [phases.v1-0]
 title = "1.0: rk as the agent API, 1.0"
 order = 10
@@ -209,6 +219,55 @@ acceptance = [
   "Every --json output validates against src/repo_kit/schemas/",
 ]
 
+# --- Repo creation ---------------------------------------------------------------------------
+
+[[tasks]]
+id = "seed-tasks-toml"
+title = "rk install seeds a first tasks.toml and the TODO.md block"
+type = "feat"
+phase = "repo-new"
+owner = "lead"
+priority = 2
+size = "m"
+summary = """
+The adopt half: `rk bootstrap` on an existing repo then gives it everything MC's dropped `repo adopt` wanted, apart
+from repo memory, which stays MC's.
+"""
+acceptance = [
+  "`rk install` seeds a tasks.toml (seeded: never touched again) when the repo has none",
+  "TODO.md gets the rendered tasks block, and `rk tasks check` passes on the result",
+]
+
+[[tasks]]
+id = "rk-new"
+title = "rk new: a new GitHub repo from a starter, bootstrapped"
+type = "feat"
+phase = "repo-new"
+owner = "lead"
+priority = 2
+size = "l"
+depends_on = ["seed-tasks-toml"]
+summary = """
+`rk new <name> --starter <kind>`: create the repo through `github.py`, render the starter (`repo_kit.starters`), run
+`uv lock`, make the first commit on `main`, create `dev`, then `rk bootstrap`. MC turns a brief into the first tasks.
+"""
+acceptance = [
+  "Safe to re-run, and ends with the list of what changed",
+  "`rk github apply` stays with you: rk new prints it as the next step",
+  "`--json` on the rk/1 envelope, and RK_UNATTENDED works for MC",
+  "The new repo has CI green on its first PR, and a seeded tasks.toml",
+]
+
+[[tasks]]
+id = "starters-ci"
+title = "CI runs each starter's own checks on release PRs"
+type = "ci"
+phase = "repo-new"
+owner = "lead"
+priority = 3
+size = "s"
+acceptance = ["Release PRs run tests/unit/test_starters.py with RK_SLOW_TESTS=1, so a broken starter can't ship"]
+
 # --- 1.0 -------------------------------------------------------------------------------------
 
 [[tasks]]
@@ -285,6 +344,15 @@ acceptance = [
   "`[extras].use_local_gth` writes a managed scripts/use-local-gth.sh",
   "The script finds core's tool from an rk worktree, and works in a uv venv without pip",
 ]
+
+[[tasks]]
+id = "more-starters"
+title = "More repo starters: web app, CLI, infra"
+type = "feat"
+phase = "future"
+owner = "lead"
+summary = "As repos of those kinds come up. Each passes its own checks once rendered (docs/starters.md)."
+acceptance = ["Each new starter renders and passes its own CI, like python-lib and python-service"]
 
 [[tasks]]
 id = "issue-task-import"
