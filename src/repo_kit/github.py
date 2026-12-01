@@ -27,6 +27,39 @@ class GitHubError(RkError):
     """A GitHub API call failed."""
 
 
+def _error_entry(entry: Any) -> str:
+    if not isinstance(entry, dict):
+        return str(entry)
+    if entry.get("message"):
+        return str(entry["message"])
+    return ", ".join(f"{k}: {v}" for k, v in entry.items())
+
+
+def failure_detail(proc: subprocess.CompletedProcess[str]) -> str:
+    """Why a `gh` call failed: its stderr line, plus GitHub's error body from stdout.
+
+    `gh api` prints only a summary (`gh: Validation Failed (HTTP 422)`) on stderr; the reason,
+    such as which ruleset field GitHub rejected, is in the JSON body it prints on stdout.
+    """
+    lines = [proc.stderr.strip()] if proc.stderr.strip() else []
+    body = (proc.stdout or "").strip()
+    if not body:
+        return "\n".join(lines)
+    try:
+        data = json.loads(body)
+    except json.JSONDecodeError:
+        return "\n".join([*lines, body])
+    if not isinstance(data, dict):
+        return "\n".join([*lines, body])
+    message = data.get("message")
+    if message and not any(str(message) in line for line in lines):
+        lines.append(str(message))
+    lines.extend(f"- {_error_entry(entry)}" for entry in data.get("errors") or [])
+    if data.get("documentation_url"):
+        lines.append(f"see {data['documentation_url']}")
+    return "\n".join(lines)
+
+
 class GhMissing(GitHubError, EnvironmentProblem):
     """The `gh` CLI isn't installed (exit 3)."""
 
@@ -283,7 +316,7 @@ class GhCliGitHub:
     def _gh_ok(self, *args: str, stdin: str | None = None) -> str:
         proc = self._gh(*args, stdin=stdin)
         if proc.returncode != 0:
-            raise GitHubError(f"`gh {' '.join(args)}` failed:\n{proc.stderr.strip()}")
+            raise GitHubError(f"`gh {' '.join(args)}` failed:\n{failure_detail(proc)}")
         return proc.stdout
 
     def _run(self, *args: str, stdin: str | None = None) -> subprocess.CompletedProcess[str]:
@@ -294,7 +327,7 @@ class GhCliGitHub:
         if proc.returncode != 0:
             if allow_404 and "HTTP 404" in proc.stderr:
                 return None
-            raise GitHubError(f"`gh api {' '.join(args)}` failed:\n{proc.stderr.strip()}")
+            raise GitHubError(f"`gh api {' '.join(args)}` failed:\n{failure_detail(proc)}")
         return json.loads(proc.stdout) if proc.stdout.strip() else None
 
     def _paged(self, path: str) -> list[Any]:
@@ -358,8 +391,8 @@ class GhCliGitHub:
         if proc.returncode == 0:
             return UpdateResult(ok=True)
         if "HTTP 422" in proc.stderr:
-            return UpdateResult(ok=False, detail=proc.stderr.strip())
-        raise GitHubError(f"`gh api {' '.join(args)}` failed:\n{proc.stderr.strip()}")
+            return UpdateResult(ok=False, detail=failure_detail(proc))
+        raise GitHubError(f"`gh api {' '.join(args)}` failed:\n{failure_detail(proc)}")
 
     def add_label(self, number: int, label: str) -> None:
         self._api("-X", "POST", f"{self._repo}/issues/{number}/labels", "-f", f"labels[]={label}")

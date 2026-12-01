@@ -9,7 +9,7 @@ import subprocess
 import pytest
 
 from repo_kit import github as github_module
-from repo_kit.github import BaseStatus, GhCliGitHub, GitHubError, PullRequest
+from repo_kit.github import BaseStatus, GhCliGitHub, GitHubError, PullRequest, failure_detail
 
 
 class FakeGh:
@@ -352,3 +352,39 @@ def test_create_pr_can_open_a_draft(client, monkeypatch):
     gh = FakeGh(monkeypatch, api_pr(9))
     client.create_pr("a", "dev", "t", "b", draft=True)
     assert gh.calls[0][-2:] == ["-F", "draft=true"]
+
+
+def gh_failed(stdout: str, stderr: str = "gh: Validation Failed (HTTP 422)"):
+    return subprocess.CompletedProcess([], 1, stdout, stderr)
+
+
+def test_failure_detail_adds_githubs_error_body():
+    body = {
+        "message": "Validation Failed",
+        "errors": ["Invalid rule 'pull_request'", {"resource": "Ruleset", "code": "invalid"}],
+        "documentation_url": "https://docs.github.com/rest",
+    }
+    assert failure_detail(gh_failed(json.dumps(body))).splitlines() == [
+        "gh: Validation Failed (HTTP 422)",  # the message is already in stderr, so not repeated
+        "- Invalid rule 'pull_request'",
+        "- resource: Ruleset, code: invalid",
+        "see https://docs.github.com/rest",
+    ]
+
+
+def test_failure_detail_keeps_a_message_stderr_lacks():
+    body = {"message": "Upgrade to GitHub Pro or make this repository public"}
+    detail = failure_detail(gh_failed(json.dumps(body), "gh: HTTP 403"))
+    assert detail == "gh: HTTP 403\nUpgrade to GitHub Pro or make this repository public"
+
+
+@pytest.mark.parametrize(("stdout", "expected"), [("", "gh: x"), ("not json", "gh: x\nnot json")])
+def test_failure_detail_without_a_json_body(stdout, expected):
+    assert failure_detail(gh_failed(stdout, "gh: x")) == expected
+
+
+def test_api_failure_carries_the_body(client, monkeypatch):
+    body = {"message": "Validation Failed", "errors": [{"message": "Actor 5058502 is invalid"}]}
+    FakeGh(monkeypatch, gh_failed(json.dumps(body)))
+    with pytest.raises(GitHubError, match="Actor 5058502 is invalid"):
+        client.create_ruleset({"name": "repo-kit: dev"})

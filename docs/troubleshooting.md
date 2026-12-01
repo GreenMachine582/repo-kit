@@ -15,6 +15,8 @@ Start with `rk doctor`: it is read-only and names most problems.
 | `pr-checks / managed-files` fails | Same as above, or `version` was changed without `rk upgrade` | Install rk X.Y.Z, then `rk upgrade` (or run `rk sync`), and commit the result |
 | `pr-checks / pr-title` fails | The title is a conventional commit in a `not-conventional` repo | Write the title as a plain sentence |
 | `doctor` reports ruleset or setting drift (Phase 1D) | Something was changed in GitHub's UI | Read `rk github diff`, then `rk github apply` (admin, never CI) |
+| `rk github apply` says `couldn't create ruleset ...: Validation Failed (HTTP 422)` | Most often the release App (`[release] app_id`) isn't installed on this repo, so GitHub rejects it as a bypass actor. GitHub's own reason is listed under the error | Install the App on the repo, then run `rk github apply` again: it only writes what's still missing |
+| `rk github apply` fails with HTTP 403 on a private repo | Rulesets on private repos need GitHub Pro, Team or Enterprise | Upgrade the plan, or make the repo public |
 | `doctor` lists a stale worktree | Its PR has merged or closed | `rk wt done <branch>` |
 | `doctor` warns `worktree-foreign` or `worktree-root-mount` | The repo is shared between a Windows host and a container, or `worktree_root` is on a Windows drive mount | One clone per environment, and a container volume for `worktree_root`: [containers.md](containers.md) |
 | `doctor` lists an override | A file is `unmanaged` in `[overrides]` | Intended? Keep it. Otherwise remove the override and `rk sync` |
