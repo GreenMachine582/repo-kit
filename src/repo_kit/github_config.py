@@ -10,13 +10,14 @@ import json
 import os
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from repo_kit import files, git, rulesets, settings
 from repo_kit.config import REPO_CONFIG_NAME, RepoConfig, load_repo_config
 from repo_kit.errors import RkError
-from repo_kit.github import GhCliGitHub, RepoSetup
+from repo_kit.github import GhCliGitHub, GitHubError, RepoSetup
 from repo_kit.rulesets import RulesetDiff, RulesetsDiff, State
 
 _CI_VARIABLES = ("CI", "GITHUB_ACTIONS")
@@ -119,18 +120,30 @@ def apply(
     state = {"settings": before.live_settings, "rulesets": before.live_rulesets}
     backup.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
+    # Each write is (verb, what, how): a failure names the step and lists what already changed.
+    steps: list[tuple[str, str, Callable[[], None]]] = []
     values = settings.changed_values(config, settings_diff)
     if values:
-        setup.update_repo_settings(values)
-        changed.append(f"updated repo settings: {', '.join(values)}")
+        what = f"repo settings: {', '.join(values)}"
+        steps.append(("update", what, lambda: setup.update_repo_settings(values)))
     built = {r["name"]: r for r in rulesets.build(config)}
     live_ids: dict[str, int] = {r["name"]: r["id"] for r in before.live_rulesets}
     for r in to_create:
-        setup.create_ruleset(built[r.name])
-        changed.append(f"created ruleset `{r.name}`")
+        payload = built[r.name]
+        steps.append(("create", f"ruleset `{r.name}`", partial(setup.create_ruleset, payload)))
     for r in to_update:
-        setup.update_ruleset(live_ids[r.name], built[r.name])
-        changed.append(f"updated ruleset `{r.name}`")
+        update = partial(setup.update_ruleset, live_ids[r.name], built[r.name])
+        steps.append(("update", f"ruleset `{r.name}`", update))
+    for verb, what, write in steps:
+        try:
+            write()
+        except GitHubError as exc:
+            done = [*changed, f"backed up the previous settings and rulesets to {backup}"]
+            so_far = "\n".join(f"  - {line}" for line in done)
+            raise GitHubError(
+                f"couldn't {verb} {what}: {exc}\nChanged before this:\n{so_far}"
+            ) from exc
+        changed.append(f"{verb}d {what}")
     changed.append(f"backed up the previous settings and rulesets to {backup}")
 
     after = plan(config, setup)
