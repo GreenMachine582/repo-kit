@@ -69,7 +69,8 @@ repo-kit/
 ├── templates/
 │   ├── common/                   # every repo: callers, .gitignore block
 │   ├── profiles/dev-main/        # dev + main, back-merge, the CONTRIBUTING blocks (every repo)
-│   └── extras/use-local-gth/     # opt-in per repo (Future: no templates yet)
+│   ├── extras/use-local-gth/     # opt-in per repo (Future: no templates yet)
+│   └── starters/                 # whole projects a new repo begins from; not a sync layer
 ├── tests/{unit,scenarios}/
 ├── docs/
 ├── pyproject.toml  CHANGELOG.md  README.md
@@ -93,6 +94,7 @@ repo-kit/
 | `github_config.py` | `github diff / apply`: read, diff, back up, apply | 1D |
 | `branches.py` | `branches prune` (replaces `prune-branches.sh`) | 1D |
 | `credentials.py` | The Apps' credentials in a sops + age file, `rk secrets`; sops faked in tests | 1D |
+| `starters.py` | Render a repo starter into an empty directory (for `rk new`) | Repo creation |
 
 ## Consumers: Mission Control
 
