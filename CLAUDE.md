@@ -72,8 +72,9 @@ For every Claude session or subagent working on a branch here:
   `tests/unit` and `tests/scenarios`.
 - **Commit and PR:** check commits with `rk check commits origin/dev..HEAD`. Open a draft PR to `dev`, read the check
   results, and mark it ready (`gh pr ready`) once CI is green. The user merges.
-- **tasks.toml and TODO.md:** open work is `tasks.toml`, and `TODO.md` is rendered from it. Workers leave both
-  alone. The lead edits `tasks.toml` once, after the PRs merge, and runs `rk tasks render`.
+- **tasks.toml and TODO.md:** work is `tasks.toml`, and `TODO.md` is rendered from it. Workers leave both alone.
+  The lead marks tasks done after the PRs merge, runs `rk tasks render`, and prunes what a release shipped
+  ([docs/tasks.md](docs/tasks.md#lifecycle)).
 - **Credentials:** never read the age key, `.pem` files, the user config or decrypted credentials. Never run
   `rk github apply`, `rk configure` or `rk secrets` against real repos. Tests use `tmp_path` and a fake home folder.
 
@@ -84,7 +85,7 @@ For every Claude session or subagent working on a branch here:
   clones in `tmp_path`. Tests never touch a real repo or GitHub.
 - Commits are Conventional Commits. **PR titles are not** (merge-commit model). See [CONTRIBUTING.md](CONTRIBUTING.md).
 - A new command is declared in `cli.py` with its final arguments first, then built in its own module.
-- Docs change in the same PR as the behaviour they describe. [tasks.toml](tasks.toml), and so [TODO.md](TODO.md),
-  holds open work only.
+- Docs change in the same PR as the behaviour they describe. [TODO.md](TODO.md) shows open work only;
+  [tasks.toml](tasks.toml) also keeps done tasks until the release that ships them.
 - repo-kit manages its own files (`.repo-kit.toml`). A PR that changes `templates/` also runs `rk sync` and commits
   the result, or `pr-checks / managed-files` fails.

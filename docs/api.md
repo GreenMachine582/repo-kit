@@ -115,7 +115,7 @@ The same codes apply without `--json`, where the message goes to stderr.
 | `render_out_of_sync` | `tasks render --check` and `tasks check`, when the `[tasks].render` file differs from the task file |
 | `task_not_ready` | `wt start --task`, when the task's derived state isn't `ready` (the message names it) |
 | `usage` | `wt start`, from the library, when a branch and a task are both given or neither. On the command line it is a usage error (exit 2) |
-| `shipped_not_marked`, `path_missing`, `depends_on_dropped` | `tasks *`, as warnings in `result.warnings`, never in `errors` |
+| `shipped_not_marked`, `path_missing`, `depends_on_dropped`, `stale_task`, `idle_claim`, `prune_after_release` | `tasks *`, as warnings in `result.warnings`, never in `errors` |
 | `repo_unusable` | `fleet list` (one per repo that isn't its checkout) | |
 | `git_missing`, `gh_missing`, `bash_missing`, `fetch_failed`, `remote_unreachable` | any (exit 3) | |
 | `refused` | a refusal that has no code of its own yet | |

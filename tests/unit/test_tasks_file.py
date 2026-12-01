@@ -340,6 +340,9 @@ def test_tasks_table_defaults_and_values():
     config = _config('[tasks]\nfile = "docs/tasks.toml"\nrender = "TODO.md"\n')
     assert (config.tasks.file, config.tasks.render) == ("docs/tasks.toml", "TODO.md")
     assert dataclasses.is_dataclass(config.tasks)
+    assert (config.tasks.stale_days, config.tasks.idle_claim_days) == (90, 14)
+    config = _config("[tasks]\nstale_days = 0\nidle_claim_days = 30\n")
+    assert (config.tasks.stale_days, config.tasks.idle_claim_days) == (0, 30)
 
 
 @pytest.mark.parametrize(
@@ -356,6 +359,10 @@ def test_tasks_table_defaults_and_values():
         '[tasks]\nrender = "changelog.md"\n',
         '[tasks]\nrender = ".repo-kit.toml"\n',
         "[tasks]\nfile = 3\n",
+        "[tasks]\nstale_days = -1\n",
+        "[tasks]\nidle_claim_days = -5\n",
+        '[tasks]\nstale_days = "90"\n',
+        "[tasks]\nstale_days = true\n",
     ],
 )
 def test_tasks_table_errors(text):
