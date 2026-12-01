@@ -15,7 +15,8 @@ import shutil
 import sys
 import tomllib
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -494,6 +495,8 @@ class Claim:
     remote: bool = False
     pr: PullRequest | None = None  # the open PR, else the merged one
     pr_known: bool = True  # False: the PR lookup wasn't possible (offline, no GitHub, error)
+    # The branch's latest activity: its tip commit, or the local branch's last ref update.
+    last_commit: date | None = None
 
 
 def derive_state(task: Task, file: TaskFile, claim: Claim) -> str:
@@ -554,6 +557,10 @@ class Snapshot:
     claims: dict[str, Claim]
     prs_known: bool
     note: str
+    # From `git blame` of the task file, filled by `_snap`: when each task was last edited, and the
+    # commit that last set a task's `status` line.
+    touched: dict[str, date] = field(default_factory=dict)
+    status_commits: dict[str, str] = field(default_factory=dict)
 
 
 def snapshot(root: Path, file: TaskFile, github: GitHub, only: set[str] | None = None) -> Snapshot:
@@ -584,7 +591,8 @@ def snapshot(root: Path, file: TaskFile, github: GitHub, only: set[str] | None =
                 pr = next((p for p in prs if p.state == "open"), None) or next(
                     (p for p in prs if p.merged), None
                 )
-        claims[task.id] = Claim(local, remote, pr, known)
+        last = branch_activity(root, branches) if local or remote else None
+        claims[task.id] = Claim(local, remote, pr, known, last)
     states = {
         t.id: derive_state(t, file, claims.get(t.id, Claim()))
         for t in file.tasks
@@ -609,6 +617,189 @@ def shipped_warnings(snap: Snapshot) -> list[Warn]:
         for t in snap.file.tasks
         if snap.states.get(t.id) == "shipped"
     ]
+
+
+# --- staleness and the lifecycle, from git ---------------------------------------------------
+# Nothing here is stored in the task file: dates come from `git blame` of the file and from the
+# task branches, on every run (docs/tasks.md#staleness).
+
+_ZERO_SHA = "0" * 40
+_BLOCK_END = re.compile(r"^\s*\[\[tasks\]\]\s*(#.*)?$|^\s*\[phases\.")
+_ID_LINE = re.compile(r"""^\s*id\s*=\s*["']([^"']+)["']""")
+_STATUS_LINE = re.compile(r"^\s*status\s*=")
+
+
+@dataclass(frozen=True)
+class BlameLine:
+    text: str
+    sha: str  # all zeros for a line that isn't committed yet
+    when: date
+
+
+def task_blocks(lines: Sequence[str]) -> dict[str, list[int]]:
+    """Task id -> the indexes of its meaningful lines. A block runs from `[[tasks]]` to the next
+    `[[tasks]]` or `[phases.` table; blank and comment lines aren't part of it, so a section
+    comment between tasks never dates the task above it."""
+    blocks: dict[str, list[int]] = {}
+    current: list[int] | None = None
+    task_id: str | None = None
+    for index, line in enumerate(lines):
+        if _BLOCK_END.match(line):
+            if current is not None and task_id is not None:
+                blocks[task_id] = current
+            current, task_id = (
+                ([index], None) if line.strip().startswith("[[tasks]]") else (None, None)
+            )
+            continue
+        if current is None:
+            continue
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        current.append(index)
+        match = _ID_LINE.match(line)
+        if match and task_id is None:
+            task_id = match[1]
+    if current is not None and task_id is not None:
+        blocks[task_id] = current
+    return blocks
+
+
+def parse_blame(porcelain: str) -> list[BlameLine]:
+    """`git blame --line-porcelain` output as one entry per line of the file."""
+    result: list[BlameLine] = []
+    sha = ""
+    when = date.min
+    for raw in porcelain.split("\n"):
+        if raw.startswith("\t"):
+            result.append(BlameLine(raw[1:], sha, when))
+        elif raw.startswith("committer-time "):
+            when = datetime.fromtimestamp(int(raw.split()[1]), UTC).date()
+        elif re.match(r"^[0-9a-f]{40} \d+ \d+", raw):
+            sha = raw[:40]
+    return result
+
+
+def blame(root: Path, rel: str) -> list[BlameLine]:
+    """The task file's lines with the commit that last changed each, or [] when git can't say
+    (no commits yet, the file never committed). Uncommitted lines are dated today."""
+    proc = git.run(["blame", "--line-porcelain", "--", rel], root, check=False)
+    return parse_blame(proc.stdout) if proc.returncode == 0 else []
+
+
+def touched_dates(lines: Sequence[BlameLine]) -> dict[str, date]:
+    """Task id -> the newest date among its lines: when the task was last edited."""
+    texts = [line.text for line in lines]
+    return {
+        task_id: max(lines[i].when for i in indexes)
+        for task_id, indexes in task_blocks(texts).items()
+    }
+
+
+def status_commits(lines: Sequence[BlameLine]) -> dict[str, str]:
+    """Task id -> the commit that last set its `status` line, for tasks that have one."""
+    texts = [line.text for line in lines]
+    found: dict[str, str] = {}
+    for task_id, indexes in task_blocks(texts).items():
+        for i in indexes:
+            if _STATUS_LINE.match(texts[i]):
+                found[task_id] = lines[i].sha
+    return found
+
+
+def _unix_date(text: str) -> date | None:
+    text = text.strip()
+    return datetime.fromtimestamp(int(text), UTC).date() if text.isdigit() else None
+
+
+def branch_activity(root: Path, branches: Sequence[str]) -> date | None:
+    """The newest sign of work on any of `branches`: a tip commit (local or on origin), or the
+    local branch's last ref update, so a branch made today with no commits yet isn't idle."""
+    found: list[date] = []
+    for branch in branches:
+        for ref in (f"refs/heads/{branch}", f"refs/remotes/origin/{branch}"):
+            proc = git.run(["log", "-1", "--format=%ct", ref, "--"], root, check=False)
+            if proc.returncode == 0 and (when := _unix_date(proc.stdout)):
+                found.append(when)
+        proc = git.run(
+            ["reflog", "show", "-n1", "--date=unix", "--format=%gd", f"refs/heads/{branch}", "--"],
+            root,
+            check=False,
+        )
+        match = re.search(r"@\{(\d+)\}", proc.stdout) if proc.returncode == 0 else None
+        if match and (when := _unix_date(match[1])):
+            found.append(when)
+    return max(found) if found else None
+
+
+def latest_tag(root: Path) -> str | None:
+    """The newest tag reachable from HEAD: the latest release, for `prune_after_release`."""
+    proc = git.run(["describe", "--tags", "--abbrev=0", "HEAD"], root, check=False)
+    if proc.returncode != 0:
+        return None
+    return proc.stdout.strip() or None
+
+
+def _released(root: Path, sha: str, tag: str) -> bool:
+    if sha == _ZERO_SHA:
+        return False
+    proc = git.run(["merge-base", "--is-ancestor", sha, tag], root, check=False)
+    return proc.returncode == 0
+
+
+def _older_than(when: date | None, days: int, today: date) -> int | None:
+    """How many days old `when` is, if that is past `days`; None when it isn't, or `days` is 0."""
+    if when is None or days <= 0:
+        return None
+    age = (today - when).days
+    return age if age > days else None
+
+
+def stale_warnings(
+    snap: Snapshot, config: TasksConfig, today: date, released: Callable[[str], bool]
+) -> list[Warn]:
+    """`stale_task`, `idle_claim` and `prune_after_release`. `released(task_id)` answers whether
+    the commit that set a done or dropped task's status is in the latest release."""
+    file = snap.file
+    needed = {d for t in file.tasks if t.status in ("open", "blocked") for d in t.depends_on}
+    warns: list[Warn] = []
+    for task in file.tasks:
+        state = snap.states.get(task.id)
+        if state is None:
+            continue
+        if state in ("ready", "waiting", "blocked"):
+            age = _older_than(snap.touched.get(task.id), config.stale_days, today)
+            if age is not None:
+                warns.append(
+                    Warn(
+                        "stale_task",
+                        f"task `{task.id}` hasn't been edited in {age} days: still wanted? "
+                        "Update it, park it or drop it",
+                        task.id,
+                    )
+                )
+        elif state == "in_progress":
+            claim = snap.claims.get(task.id, Claim())
+            age = _older_than(claim.last_commit, config.idle_claim_days, today)
+            if age is not None:
+                warns.append(
+                    Warn(
+                        "idle_claim",
+                        f"task `{task.id}` is in progress, but `{task.branch}` has had no "
+                        f"activity in {age} days",
+                        task.id,
+                    )
+                )
+        elif state in ("done", "dropped") and task.id not in needed and released(task.id):
+            warns.append(
+                Warn(
+                    "prune_after_release",
+                    f"task `{task.id}` is {state} and a release has shipped it: remove it from "
+                    "the task file",
+                    task.id,
+                )
+            )
+    return warns
 
 
 # --- picking the next task -------------------------------------------------------------------
@@ -855,8 +1046,18 @@ def task_dict(task: Task, snap: Snapshot) -> dict[str, Any]:
         "state": snap.states[task.id],
         "waiting_on": waiting_on(task, snap.file),
         "pr_known": claim.pr_known,
-        "claim": {"local": claim.local, "remote": claim.remote, "pr": pr},
+        "touched": _iso(snap.touched.get(task.id)),
+        "claim": {
+            "local": claim.local,
+            "remote": claim.remote,
+            "pr": pr,
+            "last_commit": _iso(claim.last_commit),
+        },
     }
+
+
+def _iso(when: date | None) -> str | None:
+    return when.isoformat() if when else None
 
 
 def _base_result(loaded: Loaded) -> dict[str, Any]:
@@ -935,7 +1136,26 @@ def _failed(loaded: Loaded) -> Outcome:
 def _snap(loaded: Loaded, offline: bool, only: set[str] | None = None) -> tuple[Snapshot, TaskFile]:
     file = loaded.file
     github = default_github(loaded.root, offline)
-    return snapshot(loaded.root, file, github, only), file
+    snap = snapshot(loaded.root, file, github, only)
+    lines = blame(loaded.root, loaded.config.file)
+    snap = replace(snap, touched=touched_dates(lines), status_commits=status_commits(lines))
+    return snap, file
+
+
+def _derived_warnings(loaded: Loaded, snap: Snapshot, today: date | None = None) -> list[Warn]:
+    """The warnings git and GitHub give: shipped but not marked done, stale, idle, or prunable."""
+    tag: list[str | None] = []  # looked up once, and only if a done or dropped task needs it
+
+    def released(task_id: str) -> bool:
+        sha = snap.status_commits.get(task_id)
+        if sha is None:
+            return False
+        if not tag:
+            tag.append(latest_tag(loaded.root))
+        return tag[0] is not None and _released(loaded.root, sha, tag[0])
+
+    today = today or datetime.now(UTC).date()
+    return [*shipped_warnings(snap), *stale_warnings(snap, loaded.config, today, released)]
 
 
 def _prs_fields(snap: Snapshot) -> dict[str, Any]:
@@ -949,7 +1169,7 @@ def check(cwd: Path, offline: bool = False) -> Outcome:
     if not loaded.present:
         return _no_file(loaded, {"tasks": 0, "phases": 0})
     snap, file = _snap(loaded, offline)
-    warnings = _warnings(loaded, shipped_warnings(snap))
+    warnings = _warnings(loaded, _derived_warnings(loaded, snap))
     result = {
         **_base_result(loaded),
         "tasks": len(file.tasks),
@@ -1006,7 +1226,7 @@ def listing(
         if _matches(t, snap.states[t.id], status, owner, phase)
         and (not ready or snap.states[t.id] == "ready")
     ]
-    warnings = _warnings(loaded, shipped_warnings(snap))
+    warnings = _warnings(loaded, _derived_warnings(loaded, snap))
     result = {
         **_base_result(loaded),
         **_prs_fields(snap),
@@ -1030,7 +1250,9 @@ def show(cwd: Path, task_id: str, offline: bool = False) -> Outcome:
         error = Problem("unknown_task", f"no task has the id {task_id!r} in {loaded.config.file}")
         return Outcome(None, errors=[error])
     snap, file = _snap(loaded, offline, only={task.id, *task.depends_on})
-    warnings = [w for w in _warnings(loaded, shipped_warnings(snap)) if w.task in (None, task.id)]
+    warnings = [
+        w for w in _warnings(loaded, _derived_warnings(loaded, snap)) if w.task in (None, task.id)
+    ]
     deps = [
         {"id": d, "title": by_id[d].title, "status": by_id[d].status, "state": snap.states[d]}
         for d in task.depends_on
@@ -1076,7 +1298,7 @@ def next_task(cwd: Path, owner: str = "lead", offline: bool = False) -> Outcome:
         return _no_file(loaded, extra)
     snap, _ = _snap(loaded, offline)
     task = pick_next(snap, owner)
-    warnings = _warnings(loaded, shipped_warnings(snap))
+    warnings = _warnings(loaded, _derived_warnings(loaded, snap))
     result: dict[str, Any] = {
         **_base_result(loaded),
         **_prs_fields(snap),

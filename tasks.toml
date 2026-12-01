@@ -1,5 +1,6 @@
-# repo-kit's open work, as `rk tasks` reads it (docs/tasks.md). TODO.md is rendered from this file:
-# edit here, then run `rk tasks render`. Workers leave this file alone; the lead edits it after merges.
+# repo-kit's work, as `rk tasks` reads it (docs/tasks.md). TODO.md is rendered from this file: edit here,
+# then run `rk tasks render`. Workers leave this file alone; the lead marks tasks done after merges and
+# prunes what a release shipped (docs/tasks.md#lifecycle).
 schema = 1
 
 [phases.phase-2]
@@ -236,6 +237,7 @@ from repo memory, which stays MC's.
 acceptance = [
   "`rk install` seeds a tasks.toml (seeded: never touched again) when the repo has none",
   "TODO.md gets the rendered tasks block, and `rk tasks check` passes on the result",
+  "The seeded file's header states the lifecycle and links docs/tasks.md#lifecycle",
 ]
 
 [[tasks]]
