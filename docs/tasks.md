@@ -11,7 +11,8 @@ repo-kit itself runs on this: its `TODO.md` is rendered from its own `tasks.toml
 The file is versioned with the code, reviewed in PRs, and read with no network, no token and no rate limit. It fits
 rk's rules: standard library only (`tomllib`), and unknown keys are errors. An issue is an optional *link*
 (`issue = 123`), for a bug reported from outside. rk never writes the task file: people, or the lead session, edit it.
-Workers don't edit it either, so parallel branches never conflict over it. The lead marks tasks `done` after merges.
+Workers don't edit it either, so parallel branches never conflict over it. The lead marks tasks `done` after merges
+([Lifecycle](#lifecycle)).
 
 ## Where it lives
 
@@ -105,6 +106,43 @@ PR-based states need GitHub. With no GitHub origin, no network, a lookup failure
 `list` shows a `?` after the state, and `--json` sets `pr_known` false on each open task and `prs_known` false overall,
 with a `note`. A merged PR can't be seen then, so a shipped task shows as `ready`.
 
+## Lifecycle
+
+The same for every repo on rk, so a lead session behaves the same in each:
+
+1. **Add:** the lead adds a task (or a person does), in its phase, with its acceptance lines.
+2. **Work:** a worker starts it with `rk wt start --task <id>` and ships one PR. Workers never edit the task file.
+3. **Mark:** once the PR merges, the lead sets `status = "done"` (or `"dropped"` for work abandoned), edits any later
+   task the result changes, and runs `rk tasks render`. `shipped_not_marked` points at merged tasks still open.
+4. **Prune:** after a release is cut, the lead removes the `done` and `dropped` tasks that release shipped, and any
+   phase left empty. A task another one still `depends_on` stays until that one goes too. `prune_after_release`
+   points at the rest. The CHANGELOG, the merged PRs and git history keep the record.
+
+Done tasks stay in the file until the release, so `depends_on` keeps resolving and the release PR shows what it
+ships. Between releases the rendered view already holds open work only.
+
+## Staleness
+
+Dates aren't stored in the task file: rk reads them from git on every run, so they can't drift or be forgotten.
+
+| Date | From | `--json` |
+|---|---|---|
+| When a task was last edited | The newest commit, by `git blame`, among the task's lines: from its `[[tasks]]` to the next task or phase, comments and blank lines left out. An uncommitted edit counts as today | `touched` |
+| When its branch last moved | The newest of the branch's tip commit (local and on `origin`) and the local branch's last ref update, so a branch made today on an old commit isn't idle | `claim.last_commit` |
+
+Two warnings use them, each with a `[tasks]` setting ([configuration.md](configuration.md#tasks)); `0` turns one off:
+
+- `stale_task`: an open (`ready` or `waiting`) or `blocked` task not edited for `stale_days` (default 90). Touch it,
+  park it or drop it. Tasks in a parked phase are expected to wait, and never warn.
+- `idle_claim`: an `in_progress` task whose branch hasn't moved for `idle_claim_days` (default 14).
+
+`prune_after_release` is the third: a `done` or `dropped` task whose `status` line was committed before the latest
+tag reachable from `HEAD` (`git describe --tags`), and that no open or blocked task depends on. With no tags it never
+fires.
+
+All three are warnings: they never fail `rk tasks check` or CI. In a shallow clone, as in CI, `git blame` dates the
+oldest lines to the clone's boundary commit, so the worst case is a missing warning, never a false one.
+
 ## Commands
 
 Each takes `--json` (one `rk/1` envelope, see [api.md](api.md)). All are read-only except `render`, and all but
@@ -157,7 +195,7 @@ It writes **only a block**, between `<!-- >>> repo-kit: tasks -->` and `<!-- <<<
   `rk tasks check` reports the same, so a PR that edits `tasks.toml` and forgets to render fails.
 
 Workers leave `tasks.toml` and the rendered file alone. The lead edits `tasks.toml` after merges and runs
-`rk tasks render`.
+`rk tasks render` ([Lifecycle](#lifecycle)).
 
 ## Starting a task
 
@@ -210,5 +248,6 @@ Codes are stable and listed in [api.md](api.md#error-codes).
 | `render_out_of_sync` | `rk tasks render --check` or `rk tasks check`, when the `[tasks].render` file differs from the task file |
 | `task_not_ready` | `rk wt start --task` for a task that isn't `ready` |
 
-Warnings (never fail a command): `shipped_not_marked`, `path_missing`, `depends_on_dropped`. In `--json` they are in
+Warnings (never fail a command): `shipped_not_marked`, `path_missing`, `depends_on_dropped`, and from git
+([Staleness](#staleness)) `stale_task`, `idle_claim` and `prune_after_release`. In `--json` they are in
 `result.warnings`, as `code` and `message`.

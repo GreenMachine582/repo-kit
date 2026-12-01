@@ -102,6 +102,7 @@
         "state",
         "waiting_on",
         "pr_known",
+        "touched",
         "claim"
       ],
       "properties": {
@@ -208,13 +209,21 @@
         "pr_known": {
           "type": "boolean"
         },
+        "touched": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date"
+        },
         "claim": {
           "type": "object",
           "additionalProperties": false,
           "required": [
             "local",
             "remote",
-            "pr"
+            "pr",
+            "last_commit"
           ],
           "properties": {
             "local": {
@@ -225,6 +234,13 @@
             },
             "pr": {
               "$ref": "#/$defs/pr"
+            },
+            "last_commit": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date"
             }
           }
         }

@@ -51,6 +51,8 @@ env_dirs = [".venv"]
 [tasks]
 file = "tasks.toml"               # the task file: a plain relative path from the repo root
 render = ""                       # "" = none; else a file with a generated tasks block, such as "TODO.md"
+stale_days = 90                   # warn on an open or blocked task not edited for this long; 0 = off
+idle_claim_days = 14              # warn on a task in progress whose branch hasn't moved for this long; 0 = off
 
 [extras]
 use_local_gth = true
@@ -80,6 +82,8 @@ gth_packages = ["greentechhub-core", "greentechhub-fastapi"]
 |---|---|
 | `file` | The task file, default `tasks.toml`. A plain relative path from the repo root: no `..`, absolute path, pattern or `:`, and not `.git` (the rule `[worktree].env_dirs` uses) |
 | `render` | A file whose tasks block (`<!-- >>> repo-kit: tasks -->` … `<!-- <<< repo-kit: tasks -->`) `rk tasks render` keeps in sync with the task file; `""` (the default) means none. The same path rule, and it can't be the task file, `CHANGELOG.md` or `.repo-kit.toml`. Text outside the block is never touched |
+| `stale_days` | Days an open (`ready` or `waiting`) or `blocked` task can go unedited in the task file before `stale_task` warns; default 90, `0` turns it off ([tasks.md](tasks.md#staleness)) |
+| `idle_claim_days` | Days a task's branch can go without moving before `idle_claim` warns; default 14, `0` turns it off |
 
 In the task file, a phase also takes an optional `summary` (Markdown, rendered under its heading), next to `title`,
 `order`, `done_when` and `parked` ([tasks.md](tasks.md#format)).
