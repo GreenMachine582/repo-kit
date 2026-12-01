@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.5.0](https://github.com/GreenMachine582/repo-kit/compare/v0.4.0...v0.5.0) (2026-12-01)
+
+
+### Features
+
+* add `wt start --if-missing` and warn when setup dirties the tree ([fe7da6d](https://github.com/GreenMachine582/repo-kit/commit/fe7da6dd12e56b449363de27a924a86e5f64f55c))
+* add tasks.toml and rk tasks check, list, show and next ([5bc1013](https://github.com/GreenMachine582/repo-kit/commit/5bc10133515710b6dd5c3119af0b6a021cab10a1))
+* add the rk/1 JSON envelope, error codes and exit codes ([eb483be](https://github.com/GreenMachine582/repo-kit/commit/eb483befb9bd83e8efccaf555b0cd82017efc154))
+* add unattended mode (RK_UNATTENDED / --unattended) ([acca864](https://github.com/GreenMachine582/repo-kit/commit/acca864857dfa8646e1ff34b02edc4e4029aa96b))
+* container parity (container CI job, path checks, containers.md) ([dfc30f4](https://github.com/GreenMachine582/repo-kit/commit/dfc30f49df8762a751978ca7ac319b62485a8b95))
+* serialise rk's writes to a repo with a per-repo lock ([6dda1e7](https://github.com/GreenMachine582/repo-kit/commit/6dda1e75b32c39e27d412171401b15ed6aa8b98f))
+* tasks render, the pr-checks tasks job and wt start --task ([5e74c2d](https://github.com/GreenMachine582/repo-kit/commit/5e74c2d43ff334c3348f7ce9a4ce7f8e3f5b7527))
+
+
+### Bug Fixes
+
+* pin the callers by commit on a plain sync ([e25175d](https://github.com/GreenMachine582/repo-kit/commit/e25175df229022239316ead52404577cc15b6ed5))
+* point doctor's ref-pin hint at sync and check the SSH key file ([d304db9](https://github.com/GreenMachine582/repo-kit/commit/d304db91d3fede975ad9130c2a226113bff4ad5d))
+* refuse when this rk is older than the repo's pin ([f4637d4](https://github.com/GreenMachine582/repo-kit/commit/f4637d413c47388438af719a571d12e444d1d09c))
+* show the pin move in the upgrade file table ([f371470](https://github.com/GreenMachine582/repo-kit/commit/f371470b52b9e3c9c67eedbb699bfac7faf4a0b8))
+
 ## [0.4.0](https://github.com/GreenMachine582/repo-kit/compare/v0.3.0...v0.4.0) (2026-11-17)
 
 
