@@ -22,7 +22,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 import repo_kit
-from repo_kit import git
+from repo_kit import git, lock
 from repo_kit.config import RepoConfig, load_repo_config
 from repo_kit.errors import RkError
 
@@ -768,6 +768,19 @@ def plan_sync(
     return plan
 
 
+def lacks_ref_pin(plan: SyncPlan, repo_root: Path, config: RepoConfig) -> bool:
+    """Whether a generated caller is rendered without the release's commit: the lock has none for
+    the pinned version. A repo whose callers are all `unmanaged` (repo-kit itself) has no need."""
+    managed = any(f.path in CALLERS and f.action is not Action.SKIP for f in plan.files)
+    return managed and not lock_ref_sha(read_lock(repo_root), config.version)
+
+
+NO_REF_PIN = (
+    "The callers aren't pinned by commit: the lock records no commit for the pinned release. "
+    "Run `rk sync` (with network access) and commit the result."
+)
+
+
 # --- applying ------------------------------------------------------------------------------
 
 
@@ -869,6 +882,46 @@ def _adopt(
     return plan, declined
 
 
+_RELEASE_RE = re.compile(r"v?(\d+)\.(\d+)\.(\d+)")
+INSTALL_RK = "uv tool install --force git+https://github.com/GreenMachine582/repo-kit@v{version}"
+
+
+def engine_behind_pin(engine: str, pin: str) -> bool:
+    """Whether the rk release `engine` is older than the repo's `pin`. An unreleased build, or a
+    value that isn't X.Y.Z, can't be compared, so it is never behind."""
+    if engine == UNRELEASED:
+        return False
+    have, want = _RELEASE_RE.fullmatch(engine.strip()), _RELEASE_RE.fullmatch(pin.strip())
+    if not have or not want:
+        return False
+    return tuple(map(int, have.groups())) < tuple(map(int, want.groups()))
+
+
+def behind_pin_message(engine: str, pin: str) -> str:
+    return (
+        f"this repo is pinned to {pin} but this rk is {engine}: an older rk can't know what "
+        f"release {pin} expects, so it would give a false all-clear: install rk {pin} "
+        f"({INSTALL_RK.format(version=pin)})"
+    )
+
+
+def require_engine_not_behind(config: RepoConfig, say: Callable[[str], None] = print) -> None:
+    """Refuse when this rk is older than the pin; warn when it is an unreleased build.
+
+    For commands that compare against the pin without needing the engine to equal it, such as
+    `rk github diff`: a newer rk is fine, an older one is not."""
+    engine = repo_kit.__version__
+    if not config.version:
+        return
+    if engine == UNRELEASED:
+        say(
+            f"warning: this rk is an unreleased build, so it can't tell whether it is older than "
+            f"the pin ({config.version}). Prefer installing rk {config.version}."
+        )
+    elif engine_behind_pin(engine, config.version):
+        raise RkError(behind_pin_message(engine, config.version))
+
+
 def require_pin(config: RepoConfig) -> None:
     """The pin must be set, and be the running engine's version if that is a release."""
     if not config.version:
@@ -879,6 +932,8 @@ def require_pin(config: RepoConfig) -> None:
     # Another release's templates would be written under this pin, and CI's `--check`, which runs
     # the pinned engine, would then fail. An unreleased engine can't be compared, so it's let be.
     engine = repo_kit.__version__
+    if engine_behind_pin(engine, config.version):
+        raise SyncError(behind_pin_message(engine, config.version))
     if engine not in (UNRELEASED, config.version):
         raise SyncError(
             f".repo-kit.toml pins repo-kit {config.version}, but this rk is {engine}: move the "
@@ -895,19 +950,48 @@ def run_sync(
     root: Path | None = None,
     adopt: bool = False,
     confirm: Callable[[str], bool] | None = None,
+    resolve_sha: Callable[[str], str] | None = None,
 ) -> int:
-    """The command. Returns the exit code: 1 when `--check` finds drift."""
+    """The command. Returns the exit code: 1 when `--check` finds drift, or finds the callers not
+    pinned by commit. A writing sync with no recorded commit for the pin resolves it (through
+    `resolve_sha`, as `install` does) and records it; `--check` never resolves, it fails."""
     git.require_version(cwd)
+    if check:  # a read: no lock
+        return _run_sync(cwd, check, changed, say, root, adopt, confirm, resolve_sha)
+    with lock.repo_lock(cwd, command="sync", say=say):
+        return _run_sync(cwd, check, changed, say, root, adopt, confirm, resolve_sha)
+
+
+def _run_sync(
+    cwd: Path,
+    check: bool,
+    changed: list[str],
+    say: Callable[[str], None],
+    root: Path | None,
+    adopt: bool,
+    confirm: Callable[[str], bool] | None,
+    resolve_sha: Callable[[str], str] | None,
+) -> int:
     repo_root = git.toplevel(cwd)
     config = load_repo_config(repo_root)
     require_pin(config)
     owner, repo = git.parse_owner_repo(git.remote_url(repo_root))
     plan = plan_sync(repo_root, config, owner, repo, root)
+    unpinned = lacks_ref_pin(plan, repo_root, config)
+    ref_sha: str | _Keep = KEEP
+    if unpinned and not check and resolve_sha is not None:
+        from repo_kit.bootstrap import resolve_ref  # here: bootstrap imports this module
+
+        ref_sha = resolve_ref(repo_root, config.version, resolve_sha, say)
+        if not isinstance(ref_sha, _Keep):
+            plan = plan_sync(repo_root, config, owner, repo, root, ref_sha)
     declined: list[str] = []
     if adopt and not check:
         plan, declined = _adopt(
             plan,
-            lambda accepted: plan_sync(repo_root, config, owner, repo, root, adopt=accepted),
+            lambda accepted: plan_sync(
+                repo_root, config, owner, repo, root, ref_sha, adopt=accepted
+            ),
             confirm or (lambda _question: False),
             say,
         )
@@ -915,6 +999,9 @@ def run_sync(
     if check:
         if plan.drifted:
             say("Out of sync with repo-kit: run `rk sync` and commit the result.")
+            return 1
+        if unpinned:
+            say(NO_REF_PIN)
             return 1
         return 0
     apply_plan(repo_root, plan, changed)

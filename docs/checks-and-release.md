@@ -6,13 +6,14 @@ Two reusable workflows. Each consumer holds only a generated caller pinned to `@
 
 ## `pr-checks.yml`
 
-Replaces GTH's `commits` check. Three jobs:
+Replaces GTH's `commits` check. Four jobs:
 
 | Job | Checks |
 |---|---|
 | `commits` | Every commit in the PR is conventional, with a header of at most `commit_header_max`. Merge commits (including bot merges and **Update branch**) are skipped |
 | `pr-title` | `not-conventional`: the title must not parse as a conventional commit (stops duplicate changelog lines with merge commits). `conventional`: the title must parse (for squash repos). Release PRs (`release: …`, `chore(main): release …`) are allowed |
 | `managed-files` | `rk sync --check` passes |
+| `tasks` | The task file is valid and its `[tasks].render` file is in sync ([tasks.md](tasks.md)). Passes with "no task file" when the repo has none |
 
 Every repo gets this caller, managed by `rk sync` (`.github/workflows/pr-checks.yml`):
 
@@ -37,6 +38,7 @@ its own `repo_kit/` folder and pass its own checks. `tests/unit/test_workflows.p
 | `commits` | The PR head, with every branch | `rk check commits origin/<base>..<head>`, where `<base>` is the PR's live base (`dev`, or the parent of a chained PR) |
 | `pr-title` | The merge ref, for `[checks].pr_title` | `rk check pr-title "<title>"`. The title reaches the step through `env`, never inline |
 | `managed-files` | The merge ref: what lands if the PR merges | `rk sync --check` |
+| `tasks` | The merge ref | `rk tasks check --offline`, then `rk tasks render --check`. A `shipped` warning doesn't fail it |
 
 | Input | Default | |
 |---|---|---|
@@ -79,8 +81,9 @@ and says how to add the check to that hook by hand.
 
 Checks from a reusable workflow report as `<caller job> / <called job>`, such as `pr-checks / commits`. Because rk
 generates both the caller workflow and the rulesets, the required-check names always match. Required checks are
-`pr-checks / commits`, `pr-checks / pr-title`, `pr-checks / managed-files`, plus whatever `[checks].required` lists
-from the repo's own CI.
+`pr-checks / commits`, `pr-checks / pr-title`, `pr-checks / managed-files`, plus `pr-checks / tasks` when
+`.repo-kit.toml` has a `[tasks]` table, plus whatever `[checks].required` lists from the repo's own CI. The `tasks` job
+runs in every caller either way, and passes when there is no task file, so callers need no new input.
 
 ## `release.yml`
 

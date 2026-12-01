@@ -49,6 +49,38 @@ class ConfigError(RkError):
     """A config file that can't be read, or has unknown keys or wrong types."""
 
 
+# Patched by tests: pure checks below take it as a parameter, so they run the same on any OS.
+_IS_WINDOWS = os.name == "nt"
+
+_WINDOWS_PATH = re.compile(r"^[A-Za-z]:[\\/]")
+_HOST_MOUNT = re.compile(r"^(/mnt/[A-Za-z](/|$)|/run/desktop/mnt/host/)")
+
+
+def _home_path(text: str) -> Path:
+    """`Path(text).expanduser()`, but a missing home directory (a container user with no passwd
+    entry) is a `ConfigError` that says what to set, not a `RuntimeError` traceback."""
+    try:
+        return Path(text).expanduser()
+    except RuntimeError as exc:
+        raise ConfigError(
+            f"no home directory to expand `{text}`: set {USER_CONFIG_ENV} and `worktree_root` "
+            "(such as /work/wt), and use absolute paths",
+            code="no_home",
+        ) from exc
+
+
+def is_windows_path(text: str, windows: bool) -> bool:
+    """True when `text` is a Windows path (a drive letter or a backslash) and this isn't Windows."""
+    return not windows and (bool(_WINDOWS_PATH.match(text)) or "\\" in text)
+
+
+def host_mount(text: str) -> str | None:
+    """The Windows-host mount prefix `text` lies under (WSL's /mnt/c, Docker Desktop's
+    /run/desktop/mnt/host), or None."""
+    match = _HOST_MOUNT.match(text)
+    return match.group(0).rstrip("/") if match else None
+
+
 @dataclass(frozen=True)
 class ExtraFile:
     """One file release-please bumps next to the release type's own: its `extra-files` entry."""
@@ -109,6 +141,14 @@ class ExtrasConfig:
 
 
 @dataclass(frozen=True)
+class TasksConfig:
+    # The task file (docs/tasks.md): a plain relative path from the repo root.
+    file: str = "tasks.toml"
+    # A Markdown file with a generated tasks block that `rk tasks render` keeps in sync ("" = none).
+    render: str = ""
+
+
+@dataclass(frozen=True)
 class OverridesConfig:
     # Path -> ownership mode. "unmanaged" is the only mode an override can set.
     files: dict[str, str] = field(default_factory=dict)
@@ -125,7 +165,11 @@ class RepoConfig:
     update_prs: UpdatePrsConfig = field(default_factory=UpdatePrsConfig)
     worktree: WorktreeConfig = field(default_factory=WorktreeConfig)
     extras: ExtrasConfig = field(default_factory=ExtrasConfig)
+    tasks: TasksConfig = field(default_factory=TasksConfig)
     overrides: OverridesConfig = field(default_factory=OverridesConfig)
+    # Whether `.repo-kit.toml` spells out a `[tasks]` table: set by the parser, never a config key.
+    # The rulesets require `pr-checks / tasks` only for a repo that opted in.
+    tasks_set: bool = field(default=False, init=False)
 
     @property
     def default_base(self) -> str:
@@ -149,7 +193,7 @@ class FleetConfig:
 
 @dataclass(frozen=True)
 class UserConfig:
-    worktree_root: Path = field(default_factory=lambda: Path("~/dev/wt").expanduser())
+    worktree_root: Path = field(default_factory=lambda: _home_path("~/dev/wt"))
     # The sops-encrypted credentials file (docs/github-app.md). Encrypted, so it may be synced.
     secrets_file: str = ""
     # `doctor` warns when an App key was stored longer ago than this (days).
@@ -158,7 +202,7 @@ class UserConfig:
 
     @property
     def secrets_path(self) -> Path | None:
-        return Path(self.secrets_file).expanduser() if self.secrets_file else None
+        return _home_path(self.secrets_file) if self.secrets_file else None
 
 
 def _type_name(tp: Any) -> str:
@@ -185,7 +229,7 @@ def _convert(value: Any, tp: Any, key: str, source: Path) -> Any:
     if tp is Path:
         if not isinstance(value, str):
             raise ConfigError(f"{source}: `{key}` must be a path string")
-        return Path(value).expanduser()
+        return _home_path(value)
     # bool is a subclass of int: don't let `true` through as an int, or 1 as a bool.
     if tp is int and isinstance(value, bool) or not isinstance(value, tp):
         raise ConfigError(f"{source}: `{key}` must be {_type_name(tp)}, got {value!r}")
@@ -194,7 +238,7 @@ def _convert(value: Any, tp: Any, key: str, source: Path) -> Any:
 
 def _build(cls: type, data: dict[str, Any], source: Path, prefix: str = "") -> Any:
     hints = typing.get_type_hints(cls)
-    names = {f.name for f in dataclasses.fields(cls)}
+    names = {f.name for f in dataclasses.fields(cls) if f.init}
     unknown = sorted(set(data) - names)
     if unknown:
         keys = ", ".join(f"`{prefix}{k}`" for k in unknown)
@@ -211,11 +255,12 @@ def _read_toml(path: Path) -> dict[str, Any]:
         raise ConfigError(f"{path}: {exc}") from exc
 
 
-def _check_env_dir(entry: str, source: Path) -> None:
-    """`[worktree].env_dirs` entries are deleted by `wt done` and excluded from its dirty check, so
-    each must name one folder inside the worktree: no `.`, `..`, absolute path, pattern or magic."""
+def plain_relative_path(entry: str) -> bool:
+    """True when `entry` names a path inside the repo, and nothing cleverer: no `.`, `..`, absolute
+    path, pattern or magic character, and not `.git`. The one rule behind `[worktree].env_dirs`,
+    `[tasks]` paths and a task's `paths`."""
     parts = entry.replace("\\", "/").split("/")
-    bad = (
+    return not (
         not entry.strip()
         or PureWindowsPath(entry).is_absolute()
         or PurePosixPath(entry).is_absolute()
@@ -223,11 +268,43 @@ def _check_env_dir(entry: str, source: Path) -> None:
         or any(c in entry for c in "*?[]:")
         or any(p in ("", ".", "..", ".git") or p != p.strip() for p in parts)
     )
-    if bad:
+
+
+def _check_env_dir(entry: str, source: Path) -> None:
+    """`[worktree].env_dirs` entries are deleted by `wt done` and excluded from its dirty check, so
+    each must name one folder inside the worktree: no `.`, `..`, absolute path, pattern or magic."""
+    if not plain_relative_path(entry):
         raise ConfigError(
             f"{source}: `worktree.env_dirs` entry {entry!r} must be a plain relative folder name "
             "such as `.venv`: no `.` or `..`, no absolute path, no `*`/`?`/`[`/`:`, not `.git`"
         )
+
+
+# Files rk or release-please own: `[tasks].render` may never name one of them.
+_TASKS_RENDER_FORBIDDEN = ("changelog.md", REPO_CONFIG_NAME.lower())
+
+
+def _check_tasks(tasks: TasksConfig, source: Path) -> None:
+    """`[tasks].file` is read and `[tasks].render` is written (part 2), so both must be plain
+    relative paths. `render` may not be the task file, `CHANGELOG.md` or `.repo-kit.toml`."""
+    for key, value in (("file", tasks.file), ("render", tasks.render)):
+        if key == "render" and not value:
+            continue  # "" means don't render
+        if not plain_relative_path(value):
+            raise ConfigError(
+                f"{source}: `tasks.{key}` {value!r} must be a plain relative file path: no "
+                "absolute path, `.` or `..`, pattern or `:`, and not `.git`"
+            )
+    if not tasks.file.strip():
+        raise ConfigError(f"{source}: `tasks.file` can't be empty")
+    if tasks.render:
+        norm = tasks.render.replace("\\", "/").lower()
+        if norm == tasks.file.replace("\\", "/").lower():
+            raise ConfigError(f"{source}: `tasks.render` can't be the task file itself")
+        if norm in _TASKS_RENDER_FORBIDDEN:
+            raise ConfigError(
+                f"{source}: `tasks.render` can't be {tasks.render!r}: rk never writes that file"
+            )
 
 
 def _check_extra_file(entry: ExtraFile, source: Path) -> None:
@@ -267,6 +344,8 @@ def parse_repo_config(data: dict[str, Any], source: Path) -> RepoConfig:
         _check_extra_file(extra, source)
     for entry in config.worktree.env_dirs:
         _check_env_dir(entry, source)
+    _check_tasks(config.tasks, source)
+    object.__setattr__(config, "tasks_set", "tasks" in data)
     for path, mode in config.overrides.files.items():
         if mode != "unmanaged":
             raise ConfigError(f'{source}: `overrides.files."{path}"` must be "unmanaged"')
@@ -290,11 +369,17 @@ def load_repo_config(repo_root: Path) -> RepoConfig:
     return parse_repo_config(_read_toml(path), path)
 
 
+def has_repo_config_table(repo_root: Path, name: str) -> bool:
+    """Whether `.repo-kit.toml` at `repo_root` spells out the `[name]` table (defaults don't)."""
+    path = repo_root / REPO_CONFIG_NAME
+    return path.is_file() and name in _read_toml(path)
+
+
 def user_config_path() -> Path:
     env = os.environ.get(USER_CONFIG_ENV)
     if env:
-        return Path(env).expanduser()
-    return Path("~/.config/repo-kit/config.toml").expanduser()
+        return _home_path(env)
+    return _home_path("~/.config/repo-kit/config.toml")
 
 
 def synced_folder(path: Path) -> str | None:
@@ -344,6 +429,13 @@ def parse_user_config(data: dict[str, Any], source: Path) -> UserConfig:
                 f'{source}: `fleet.repos` key "{slug}" must be a GitHub slug, such as '
                 f'"GreenMachine582/PyFinBot"'
             )
+    if is_windows_path(str(config.worktree_root), _IS_WINDOWS):
+        raise ConfigError(
+            f"{source}: `worktree_root` ({config.worktree_root}) is a Windows path, and this "
+            "isn't Windows. Use a path on this machine (in a container, such as /work/wt). "
+            "See docs/containers.md.",
+            code="foreign_path",
+        )
     synced = synced_folder(config.worktree_root)
     if synced:
         raise ConfigError(

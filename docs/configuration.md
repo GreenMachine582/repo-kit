@@ -10,7 +10,8 @@ Committed. The single input to everything rk generates or applies. A repo withou
 below (`profile = "dev-main"`, no setup or check, `env_dirs = [".venv"]`), except `rk github`, which refuses to run
 without one ([rulesets.md](rulesets.md#commands)). `rk install` seeds it with `version`, `profile` and
 `[project]` ([adoption.md](adoption.md#install-step-by-step)), and from then on it belongs to the repo (`seeded`
-mode: rk never rewrites it, except `rk upgrade` changing `version`).
+mode: rk never rewrites it, except `rk upgrade` changing `version`). An rk older than `version` refuses the commands
+that compare against it ([adoption.md](adoption.md#versioning)).
 
 ```toml
 version = "1.4.0"                 # the ONE pin; every generated caller uses it
@@ -47,6 +48,10 @@ setup = ["uv venv", "uv pip install -e .[dev]"]
 check = "./scripts/check.sh"
 env_dirs = [".venv"]
 
+[tasks]
+file = "tasks.toml"               # the task file: a plain relative path from the repo root
+render = ""                       # "" = none; else a file with a generated tasks block, such as "TODO.md"
+
 [extras]
 use_local_gth = true
 gth_packages = ["greentechhub-core", "greentechhub-fastapi"]
@@ -65,8 +70,22 @@ gth_packages = ["greentechhub-core", "greentechhub-fastapi"]
 | `[rulesets]` | The dev and main rulesets: `require_signatures` adds the signed-commits rule ([rulesets.md](rulesets.md)), and `doctor` checks that git here signs |
 | `[update_prs]` | `update-prs` ([pr-updates.md](pr-updates.md)) |
 | `[worktree]` | `wt start` (`setup`), `wt sync` (`check`), `wt done` (`env_dirs`) ([worktrees.md](worktrees.md)) |
+| `[tasks]` | `rk tasks` reads `file`, and `rk tasks render` writes the block in `render`. Spelling out the table also makes `pr-checks / tasks` a required check ([tasks.md](tasks.md)) |
 | `[extras]` | Opt-in templates. `use_local_gth` is accepted, but adds nothing until the `use-local-gth` extra is built (a Future item) |
 | `[overrides]` | Per-file ownership changes. A file set to `unmanaged` is left alone; `doctor` warns about each one |
+
+### `[tasks]`
+
+| Key | |
+|---|---|
+| `file` | The task file, default `tasks.toml`. A plain relative path from the repo root: no `..`, absolute path, pattern or `:`, and not `.git` (the rule `[worktree].env_dirs` uses) |
+| `render` | A file whose tasks block (`<!-- >>> repo-kit: tasks -->` … `<!-- <<< repo-kit: tasks -->`) `rk tasks render` keeps in sync with the task file; `""` (the default) means none. The same path rule, and it can't be the task file, `CHANGELOG.md` or `.repo-kit.toml`. Text outside the block is never touched |
+
+In the task file, a phase also takes an optional `summary` (Markdown, rendered under its heading), next to `title`,
+`order`, `done_when` and `parked` ([tasks.md](tasks.md#format)).
+
+With no `[tasks]` table and no file, `rk tasks` reports "no task file" and exits 0. A `[tasks]` table that points at
+a missing file is an error (`task_file_missing`). See [tasks.md](tasks.md).
 
 ### `[project].extra_files`
 
@@ -90,7 +109,8 @@ that: its pin is repo-kit's version, not its own.
 ## User config: `~/.config/repo-kit/config.toml`
 
 Per machine, never committed. The same path on every OS; set `REPO_KIT_CONFIG` to use another file. Missing means
-the defaults.
+the defaults. In a container, mount the file read-only, set `REPO_KIT_CONFIG` to it and set `worktree_root`: see
+[containers.md](containers.md).
 
 ```toml
 worktree_root = "~/dev/wt"

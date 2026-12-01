@@ -51,7 +51,8 @@ git+https://github.com/GreenMachine582/repo-kit@vX.Y.Z`), then run `rk upgrade`.
    rk's version. An unreleased rk (`0.0.0`) accepts any explicit target, and needs one; it warns that its templates
    may differ from that release. A target below the current pin (a downgrade) is refused.
 2. **Checks, before any write.** The sync is planned with the new pin. A managed file with local edits stops here,
-   with its diff, and nothing is written. `.repo-kit.toml` must hold exactly one top-level `version = "…"` line.
+   with its diff, and nothing is written. The per-file table shows `.repo-kit.toml` as `updated` when the pin will
+   move, though the sync itself never touches that seeded file. `.repo-kit.toml` must hold exactly one top-level `version = "…"` line.
 3. **Files.** The plan is applied: managed files and blocks that use the version are re-rendered, and templates that
    are new in this release are created and entered in the lock.
 4. **Pin.** The `version` line of `.repo-kit.toml` is rewritten last, so a failed write leaves the old pin and a
@@ -107,7 +108,7 @@ If doctor can't start (not a git repo, no `origin`), the document is `{"schema_v
 | Check | `[FAIL]` or `[WARN]` when |
 |---|---|
 | Tools | FAIL: Git, gh or Python is below its minimum. WARN: gh isn't installed (`sync` and `install` work without it), or sops is missing or too old (only `configure` and `secrets` need it) |
-| `.repo-kit.toml` | FAIL: missing, an unknown key or a bad value, or `version` empty or not `X.Y.Z`. WARN: the pin isn't this rk's release, and the files check is skipped until `rk upgrade` |
+| `.repo-kit.toml` | FAIL: missing, an unknown key or a bad value, or `version` empty or not `X.Y.Z`. WARN: the pin isn't this rk's release, and the files check is skipped until `rk upgrade`. When this rk is older than the pin, the detail says to install the pinned rk |
 | User config | FAIL: an unknown key, a leftover `[pr_bot]` table (the error names the migration), or a synced `worktree_root` |
 | Credentials file | WARN: `secrets_file` is unset or missing, this machine can't decrypt it, or the Client ID or key of an App this repo uses is missing (`rk secrets …`; gth-pr-bot isn't needed when update-prs is disabled), and the Client ID and key comparisons below are skipped. Also WARN when a sync conflict copy such as `secrets.sops-DESKTOP-AB12.json` sits beside the file: merge the two and delete the copy ([github-app.md](github-app.md#conflict-copies)) |
 | Managed files | FAIL: a file is missing, differs from the render, was edited by hand, or the lock is stale: the same test as `rk sync --check`. WARN: a lock entry is no longer a template |
@@ -175,6 +176,12 @@ false, "error": "<message>"}` with exit code 1.
 - **One pin per consumer:** `version` in `.repo-kit.toml`. Every generated caller uses `@v<version>` and passes that
   same version to the engine. Bumping the pin is always `rk upgrade`, so callers, managed files and rulesets move
   together.
+- **An older rk refuses.** An rk older than the pin can't know what that release expects (a newer release may add
+  ruleset rules, say), so `rk github diff`, `rk github apply`, `rk sync` (with or without `--check`), `rk install` and
+  `rk fleet sync --check` stop with "this repo is pinned to X but this rk is Y: install rk X"
+  (`uv tool install --force git+https://github.com/GreenMachine582/repo-kit@vX.Y.Z`) instead of reporting a false
+  all-clear. A newer rk keeps working with the commands that don't write the pin (`github`), and `sync` asks for
+  `rk upgrade`. An unreleased rk (`0.0.0`) warns and goes on. `rk doctor` stays read-only and only WARNs.
 - **Dependabot is not used for repo-kit refs.** It would bump `uses:` lines without re-rendering the other files, and
   the drift check would fail. If Dependabot is enabled for other actions, rk adds an `ignore` entry for
   `GreenMachine582/repo-kit`.
@@ -206,25 +213,52 @@ Moves from `main` only to `dev-main` (Phase 2).
 
 ### GTH repos
 
-Already `dev-main`; migrating (Phase 3), in the order core → fastapi → ui.
+Already `dev-main`. All three are adopted, in the order core → fastapi → ui.
 
-1. `rk sync` takes over each existing workflow once it matches the render; where one differs,
-   it refuses with the diff. Run `rk sync --adopt` to go through those files one at a time: each is shown as a diff
-   and taken over (backed up, then replaced by the render) only after you type `y`. A difference worth keeping is
-   settled by hand instead (a config value, or an `[overrides]` entry). The existing manifest is kept (seeded). `scripts/use-local-gth.sh` stays the repo's own until the
-   `use-local-gth` extra is built (a Future item).
-2. Delete `scripts/apply-rulesets.sh`, `scripts/prune-branches.sh`, `.github/rulesets/*.json`,
-   `.github/repo-settings.json` and `.github/workflows/release-please.yml` (the managed `release.yml` replaces it).
-   Run `rk configure` to set `gth-release-bot`'s new variable and secret, and delete the old `RELEASE_APP_*` ones
-   ([github-app.md](github-app.md#releases-gth-release-bot)).
-3. Install `gth-release-bot` on the repo, then check that `rk github diff` shows no unexpected changes before
-   `apply`. After applying, delete the old `dev`, `main`
-   and `release tags` rulesets, which the diff lists as left alone. Before the first release, check for a release
-   that was never published ([below](#a-release-pr-merged-but-never-published)).
-4. The CONTRIBUTING sections become managed blocks. GTH's Branches, Pull requests, Chained PRs and Releasing
-   sections are deleted, and `rk sync` appends the blocks that replace them. Repo-specific sections such as
-   *Developing against local GTH repos* and *Rules* stay outside the markers.
-5. greentechhub-core's `local_gth.py` gets the new resolution order ([worktrees.md](worktrees.md#-local-gth-mode)).
+Two PRs per repo, with the owner's steps between them: core#98 and #99, fastapi#114 and #115, ui#153 and #154.
+
+1. **Before:** install `gth-pr-bot` and `gth-release-bot` on the repo.
+2. **Adoption PR**, from `rk wt start chore/adopt-repo-kit`:
+   - Write `.repo-kit.toml` by hand (profile, pin, `[project]`, `[checks].required` with the repo's own CI jobs,
+     `[worktree]`). `rk install` plans the sync before it writes anything, so if a file would be refused it stops
+     before seeding the config. `[worktree].setup` installs the same extras the repo's CI does (ui's tests need
+     `.[dev,playground]`), or `check` fails in a fresh worktree.
+   - Delete GTH's Branches, Pull requests, Chained PRs and Releasing sections from `CONTRIBUTING.md`.
+     Repo-specific sections such as *Developing against local GTH repos* and *Rules* stay, outside the markers.
+   - `rk sync` takes over each existing file that matches the render and appends the CONTRIBUTING blocks. Where a
+     file differs, it refuses with the diff. Run `rk sync --adopt` to go through those one at a time: each is shown
+     as a diff and taken over (backed up, then replaced by the render) only after you type `y`. A difference worth
+     keeping is settled by hand instead (a config value, or an `[overrides]` entry). The existing manifest is kept
+     (seeded). `scripts/use-local-gth.sh` stays the repo's own until the `use-local-gth` extra is built (a Future
+     item). Move the blocks above the repo's own sections if they were appended after them.
+   - `rk sync` resolves the release's commit and records it in the lock, so the callers are pinned
+     `@<sha> # vX.Y.Z`. `rk sync --check` fails until the lock has that commit. Then run `rk install` only to add
+     the plugin to `.claude/settings.json`.
+   - **Keep `commits.yml`.** The old rulesets still require its `commits` check, so the PR couldn't merge without it.
+3. **Owner, after it merges:**
+   - `rk configure` sets the Apps' labels, environments, variables and secrets.
+   - Check that `rk github diff` creates `repo-kit: dev`, `main` and `tags` and shows nothing unexpected, then run
+     `rk github apply`.
+   - Delete the old `dev`, `main` and `release tags` rulesets, which the diff lists as left alone. GitHub enforces
+     both sets until then. `rk github diff` should then match.
+4. **Cleanup PR:**
+   - Delete `.github/workflows/commits.yml` (`pr-checks` replaces it) and `.github/workflows/release-please.yml`
+     (the managed `release.yml` replaces it).
+   - Delete `scripts/apply-rulesets.sh`, `.github/rulesets/*.json` and `.github/repo-settings.json` (`rk github`
+     replaces them) and `scripts/prune-branches.sh` (`rk branches prune` replaces it).
+   - Point CONTRIBUTING's *Rules* at `.repo-kit.toml` and `rk github`.
+   - After it merges, the owner deletes the old `RELEASE_APP_*` secret and variable
+     ([github-app.md](github-app.md#releases-gth-release-bot)).
+5. **Before the first release**, check for a release that was never published
+   ([below](#a-release-pr-merged-but-never-published)).
+6. **The first promotion needs the owner's bypass.** Commits made before signed commits came back are unsigned, and
+   they block the first `dev` → `main` promotion PR through the `required_signatures` rule. rk never rewrites
+   history, so the owner merges that one PR with the `repo-kit: main` ruleset's admin bypass, as a merge commit,
+   once every check has passed. Later releases are signed throughout: the release PR and the back-merge are made by
+   `gth-release-bot`.
+
+First releases, all on 2026-11-30: core v0.18.0 (core#100, #101), fastapi v0.19.1 (fastapi#116, #117, #118) and
+ui v0.21.0 (ui#155, #156, #159).
 
 ### A release PR merged but never published
 

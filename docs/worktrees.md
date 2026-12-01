@@ -6,6 +6,9 @@
 skills (`worktree-start`, `worktree-sync`, `worktree-done`) are thin wrappers around these commands; `rk wt list`
 shows every worktree at a glance.
 
+`start`, `sync`, `done` and `list` take `--json`: one `rk/1` document on stdout, with setup and check output sent to
+stderr. See [docs/api.md](api.md).
+
 ## 📁 Paths
 
 ```
@@ -25,7 +28,7 @@ exactly what it did, even when it stops part-way. A refusal exits 1. Without a `
 `[worktree].setup` and `.check` strings are split like a POSIX shell would (no pipes or `&&`) and run in the worktree.
 A command whose first word ends in `.sh` runs through `bash`: Git Bash on Windows, never the WSL `bash.exe`.
 
-## ▶️ `rk wt start <type/desc> [--from <branch>] [--link <pkg>=<branch>] [--no-setup]`
+## ▶️ `rk wt start <type/desc> | --task <id> [--from <branch>] [--link <pkg>=<branch>] [--no-setup] [--if-missing]`
 
 1. Validate the branch name: `<type>/<description>`, with a Conventional Commits type from
    [CONTRIBUTING.md](../CONTRIBUTING.md).
@@ -36,8 +39,37 @@ A command whose first word ends in `.sh` runs through `bash`: Git Bash on Window
 4. Add the worktree.
 5. Apply links (see below).
 6. Run `[worktree].setup` (idempotent), unless `--no-setup`. If it fails, the worktree stays; fix the command and run
-   it there by hand.
-7. Print the path and the command to start Claude in it.
+   it there by hand. Once every command has succeeded, rk records that in a marker in the worktree's git dir
+   (`rk-setup-done`, never in the tree).
+7. Warn if setup left files behind (see below).
+8. Print the path and the command to start Claude in it.
+
+**`--task <id>`** takes the place of the branch. rk fetches, reads the task file as it is on `origin/<base>`, and starts
+the task's branch `<type>/<id>` only if the task is `ready` (`task_not_ready` otherwise). It records
+`branch.<name>.rkTask` and returns the id as `task` in `--json`. The branch and `--task` together are a usage error.
+With `--if-missing`, rk's own worktree for that branch is reused even though the task is now in progress. See
+[tasks.md](tasks.md#starting-a-task).
+
+**`--if-missing`** is for restarts and retries, such as a crashed agent that runs the same `wt start` again. If the
+branch's worktree already exists at rk's path, it is returned (`existed: true`) instead of refused. Nothing is fetched
+or re-created, and `changed` stays empty unless something needed repair:
+
+- A missing `branch.<name>.rkBase` (a crash between adding the worktree and recording the base) is set again.
+- `--link` rewrites the links file, as the first run did.
+- Setup runs again only if the marker is missing (a crash mid-setup); otherwise the result says
+  `setup: "already_done"`. `--no-setup` still skips it.
+- A `--from` that differs from the recorded base is refused (`base_mismatch`): you asked for a different branch than
+  the one that exists.
+
+Everything else refuses as before: a branch with no worktree, or checked out somewhere other than rk's path
+(`branch_exists`), or a path that isn't this branch's worktree (`path_exists`). It is not an override, and unattended
+mode doesn't change it.
+
+**Setup should leave a clean tree.** After setup runs, rk checks for untracked or modified files (outside
+`[worktree].env_dirs`) and for ignored files outside the env dirs. They look like the agent's own work, so `wt sync`
+refuses on the first (`dirty_worktree`) and `wt done` on both. This is a warning, not a refusal: the worktree is usable.
+The fix is to commit the file, add it to `.gitignore` (for the second case, put the folder in `[worktree].env_dirs`).
+With `--json` they are listed in `result.setup_left`, and the warning goes to stderr.
 
 ## 🔄 `rk wt sync [branch]`
 
@@ -74,7 +106,8 @@ Refuses unless every condition holds. Each has its own override:
 
 Every failing condition is reported at once, each with its override. All checks run before anything is removed. Then it
 undoes links, removes `[worktree].env_dirs` (the part most likely to hit a Windows file lock), removes the worktree,
-deletes the local branch, and prunes. The skill text forbids Claude from using any override unasked.
+deletes the local branch, and prunes. The skill text forbids Claude from using any override unasked, and rk refuses all three when `RK_UNATTENDED` is set
+(see [api.md](api.md#unattended-mode)).
 
 If removal stops partway (a locked file), rk says which path to free, and rerunning `rk wt done` finishes the job
 without `--discard-changes`: tracked files the first run already deleted are expected, while any other change still
@@ -104,6 +137,23 @@ fix/typo     #9 merged  1 uncommitted, 2 unpushed  ~/dev/wt/GreenMachine582-phot
 
 A worktree whose PR is merged or closed is ready for `rk wt done`; `rk doctor` reports those as stale. `rk status`
 shows these rows next to doctor's result ([adoption.md](adoption.md#status)).
+
+## 🧵 Running agents in parallel
+
+Several agents can run `rk wt start|sync|done` on one repo at once: rk's writes to the shared Git directory (fetch,
+worktree records, branch creation, `git config`) take a per-repo lock, `<git-common-dir>/rk.lock`, the same file from
+the main checkout and every worktree. A second writer waits (up to `RK_LOCK_TIMEOUT` seconds, default 120, `0` to
+refuse at once), then fails with the `repo_locked` code and names the holder; see [api.md](api.md#write-lock).
+
+- **Locked:** `wt start` from its fetch to the worktree and links being made; `wt sync` around its fetch and merges, and
+  again around its push; all of `wt done`; and the other writes (`rk sync`, `rk upgrade`, `rk branches prune --apply`,
+  `rk fleet upgrade`).
+- **Not locked:** `[worktree].setup` and `[worktree].check`. They run for minutes in the worktree's own files, and
+  holding the lock would make every agent wait on them. Reads (`wt list`, `status`, `doctor`) never lock.
+- **A crash can't leave it locked.** It is an OS file lock, so it is released when the holding process exits or dies.
+  The note in the file (command, pid, host) is only there to say who holds it.
+- **One OS kernel only.** The lock doesn't work between a container and its host: run every `rk` for a repo on the host,
+  or every one in the container, not both.
 
 ## 🔗 Local GTH mode
 

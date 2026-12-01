@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "rk/1/wt-done",
+  "title": "result of rk wt done",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "branch",
+    "removed_path"
+  ],
+  "properties": {
+    "branch": {
+      "type": "string"
+    },
+    "removed_path": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  }
+}

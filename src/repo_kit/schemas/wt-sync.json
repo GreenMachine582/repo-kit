@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "rk/1/wt-sync",
+  "title": "result of rk wt sync",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "branch",
+    "base",
+    "pushed"
+  ],
+  "properties": {
+    "branch": {
+      "type": "string"
+    },
+    "base": {
+      "type": "string"
+    },
+    "pushed": {
+      "type": "boolean"
+    }
+  }
+}

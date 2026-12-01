@@ -24,6 +24,7 @@ from repo_kit.config import (
     REPO_CONFIG_NAME,
     RepoConfig,
     UserConfig,
+    host_mount,
     load_repo_config,
     load_user_config,
     user_config_path,
@@ -189,6 +190,14 @@ def check_repo_config(repo_root: Path) -> tuple[Check, RepoConfig | None, bool]:
     if engine == files.UNRELEASED:
         detail = "this rk is an unreleased build: files are compared with its own templates"
         return _ok("repo-config", label, detail), config, True
+    if files.engine_behind_pin(engine, config.version):
+        detail = (
+            f"this rk ({engine}) is older than the pin: it can't know what {config.version} "
+            f"expects, so install rk {config.version} "
+            f"({files.INSTALL_RK.format(version=config.version)}). The files can't be checked "
+            f"until then."
+        )
+        return _warn("repo-config", label, detail), config, False
     if engine != config.version:
         detail = (
             f"this rk is {engine}: run `rk upgrade` to move the pin, or install rk "
@@ -324,7 +333,7 @@ def check_ref_pin(
         return _warn(
             "ref-pin",
             f"repo-kit pin: tag v{config.version} only",
-            f"the callers don't name a commit. `rk upgrade` records one and re-renders them "
+            f"the callers don't name a commit. `rk sync` records one and re-renders them "
             f"({files.LOCK_NAME} has none for {config.version})",
         )
     if release_sha is None:
@@ -402,6 +411,16 @@ def check_commit_signing(repo_root: Path, config: RepoConfig) -> Check:
             "`git config --global commit.gpgsign true` (and `gpg.format ssh` for an SSH key)",
         )
     fmt = git.config_get(repo_root, "gpg.format") or "openpgp"
+    key = git.config_get(repo_root, "user.signingkey")
+    if fmt == "ssh" and key and not key.startswith(("key::", "ssh-")):
+        path = (repo_root / Path(key).expanduser()).resolve()
+        if not path.is_file():
+            return _warn(
+                "commit-signing",
+                f"{label}: the SSH signing key file is missing, so commits here fail to sign",
+                f"user.signingkey is {key}, which isn't a file on this machine. Fix the path, or\n"
+                "drop a stale per-repo one with `git config --unset user.signingkey`",
+            )
     return _ok("commit-signing", f"{label}: git signs commits here ({fmt})")
 
 
@@ -538,7 +557,65 @@ def check_github(setup: RepoSetup, config: RepoConfig) -> Check:
     return _ok("github-config", f"repo settings and rulesets match: {names}")
 
 
+def foreign_worktree(path: str, windows: bool) -> bool:
+    """True when a worktree's recorded `path` is in the other OS's format: a drive letter on
+    Linux, or a leading `/` (not a UNC `//`) on Windows. Pure, so it runs the same on any OS."""
+    text = path.replace("\\", "/")
+    if windows:
+        return text.startswith("/") and not text.startswith("//")
+    return bool(re.match(r"^[A-Za-z]:/", text))
+
+
+def check_worktree_root(root: str, windows: bool) -> Check | None:
+    """WARN when `worktree_root` is on a Windows drive mount (None on Windows)."""
+    if windows:
+        return None
+    mount = host_mount(root)
+    if mount is None:
+        return _ok("worktree-root-mount", "worktree root is on this machine's own disk", root)
+    return _warn(
+        "worktree-root-mount",
+        f"worktree root is on a Windows drive mount ({mount})",
+        f"{root}: it is slow there, and the write lock isn't reliable across that boundary.\n"
+        "keep it on a container volume: see docs/containers.md",
+    )
+
+
+def check_foreign_worktrees(paths: list[str], windows: bool) -> Check | None:
+    """WARN when a worktree path is in the other OS's format: the repo is shared across a host
+    and a container, and neither can follow the other's paths."""
+    foreign = [p for p in paths if foreign_worktree(p, windows)]
+    if not foreign:
+        return None
+    count = len(foreign)
+    return _warn(
+        "worktree-foreign",
+        f"{count} worktree{'s' if count > 1 else ''} with the other OS's paths",
+        "\n".join(
+            [
+                *foreign,
+                "this repo is shared between a host and a container: give each its own clone, "
+                "see docs/containers.md",
+            ]
+        ),
+    )
+
+
 def check_worktrees(
+    repo_root: Path, owner: str, repo: str, github: GitHub, user_config: UserConfig
+) -> list[Check]:
+    windows = sys.platform == "win32"
+    extra = [check_worktree_root(str(user_config.worktree_root), windows)]
+    try:
+        paths = [wt.path.as_posix() for wt in git.worktree_list(repo_root)]
+        extra.append(check_foreign_worktrees(paths, windows))
+    except RkError:
+        pass  # the worktrees check below reports an unreadable list
+    found = [c for c in extra if c]
+    return [*found, *_check_stale(repo_root, owner, repo, github, user_config)]
+
+
+def _check_stale(
     repo_root: Path, owner: str, repo: str, github: GitHub, user_config: UserConfig
 ) -> list[Check]:
     ours = rk_worktrees(repo_root, repo_dir(user_config.worktree_root, owner, repo))

@@ -19,11 +19,12 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
+from typing import Any
 
 import repo_kit
-from repo_kit import bootstrap, checks, doctor, files, git
+from repo_kit import bootstrap, checks, doctor, files, git, lock, output
 from repo_kit.config import RepoConfig, UserConfig, load_repo_config
-from repo_kit.errors import RkError
+from repo_kit.errors import Problem, RkError
 from repo_kit.github import GhCliGitHub, GitHub
 
 
@@ -203,6 +204,8 @@ def run_sync_check(
         owner, repo = git.parse_owner_repo(git.remote_url(root))
         plan = files.plan_sync(root, config, owner, repo, templates)
         if not plan.drifted:
+            if files.lacks_ref_pin(plan, root, config):
+                return RepoResult(slug, Status.FAIL, "callers not pinned by commit: run `rk sync`")
             return RepoResult(slug, Status.OK, "in sync")
         writes = (files.Action.CREATE, files.Action.UPDATE, files.Action.REFUSE)
         paths = [f"{f.path} ({f.action})" for f in plan.files if f.action in writes]
@@ -294,30 +297,32 @@ def _upgrade_one(
     config = load_repo_config(main)
     base, branch = config.default_base, upgrade_branch(engine)
 
-    git.fetch(main)
-    github = github_for(owner, repo)
-    open_prs = [pr for pr in github.prs_for_branch(branch) if pr.state == "open"]
-    if open_prs:
-        return RepoResult(slug, Status.PR, f"#{open_prs[0].number} is already open ({branch})")
-    if git.remote_branch_exists(main, branch):
-        raise RkError(
-            f"origin/{branch} exists with no open PR: open the PR for it, or delete the branch"
-        )
+    with lock.repo_lock(main, command="fleet upgrade"):
+        git.fetch(main)
+        github = github_for(owner, repo)
+        open_prs = [pr for pr in github.prs_for_branch(branch) if pr.state == "open"]
+        if open_prs:
+            return RepoResult(slug, Status.PR, f"#{open_prs[0].number} is already open ({branch})")
+        if git.remote_branch_exists(main, branch):
+            raise RkError(
+                f"origin/{branch} exists with no open PR: open the PR for it, or delete the branch"
+            )
 
-    # A throwaway worktree cut from the remote base: the checkout itself is never read or touched.
-    with tempfile.TemporaryDirectory(prefix="rk-fleet-") as scratch:
-        work = Path(scratch) / "wt"
-        git.run(["worktree", "add", "--detach", str(work), f"origin/{base}"], main)
-        try:
-            return _upgrade_in(
-                slug, main, work, owner, repo, github, apply=apply, templates=templates,
-                resolve_sha=resolve_sha,
-                base=base, branch=branch,
-            )  # fmt: skip
-        finally:
-            git.worktree_remove(main, work, force=True)
-            if git.local_branch_exists(main, branch):
-                git.branch_delete(main, branch, force=True)  # the branch rk just made
+        # A throwaway worktree cut from the remote base: the checkout itself is never read or
+        # touched.
+        with tempfile.TemporaryDirectory(prefix="rk-fleet-") as scratch:
+            work = Path(scratch) / "wt"
+            git.run(["worktree", "add", "--detach", str(work), f"origin/{base}"], main)
+            try:
+                return _upgrade_in(
+                    slug, main, work, owner, repo, github, apply=apply, templates=templates,
+                    resolve_sha=resolve_sha,
+                    base=base, branch=branch,
+                )  # fmt: skip
+            finally:
+                git.worktree_remove(main, work, force=True)
+                if git.local_branch_exists(main, branch):
+                    git.branch_delete(main, branch, force=True)  # the branch rk just made
 
 
 def _upgrade_in(
@@ -401,11 +406,30 @@ def run_upgrade(
 # --- list ----------------------------------------------------------------------------------
 
 
-def run_list(user_config: UserConfig, say: Say = print) -> int:
+def list_document(results: Sequence[RepoResult], paths: dict[str, Path]) -> dict[str, Any]:
+    """`rk fleet list --json`: the registry, one entry per repo. `ok` is False if any is FAIL."""
+    repos = [
+        {"slug": r.slug, "path": str(paths[r.slug]), "status": str(r.status), "detail": r.detail}
+        for r in results
+    ]
+    errors = [
+        Problem("repo_unusable", f"{r.slug}: {r.detail}")
+        for r in results
+        if r.status is Status.FAIL
+    ]
+    return output.envelope("fleet list", not errors, [], {"repos": repos}, errors)
+
+
+def run_list(user_config: UserConfig, say: Say = print, as_json: bool = False) -> int:
     """`rk fleet list`: the repos in `[fleet.repos]` and whether each path is its checkout."""
 
     def one(slug: str, path: Path) -> RepoResult:
         locate(slug, path)
         return RepoResult(slug, Status.OK, str(path))
 
-    return _finish(_each(select(user_config, ()), one), say)
+    repos = select(user_config, ())
+    results = _each(repos, one)
+    if as_json:
+        output.emit(list_document(results, repos), say)
+        return 1 if failed(results) else 0
+    return _finish(results, say)

@@ -1,0 +1,152 @@
+[← Back to README](../README.md)
+
+# 🔌 The rk API
+
+What a tool (such as Mission Control) can rely on when it drives `rk`: one JSON envelope, stable error codes and a fixed
+exit-code contract. Nothing needs scraping from text.
+
+## Which commands
+
+`--json` prints one `rk/1` document on stdout and nothing else. Progress text, and the output of `[worktree].setup` and
+`check` commands, goes to stderr. The `Changed:` list is the document's `changed`.
+
+| Command | `result` schema |
+|---|---|
+| `rk wt start --json` | [wt-start.json](../src/repo_kit/schemas/wt-start.json) |
+| `rk wt sync --json` | [wt-sync.json](../src/repo_kit/schemas/wt-sync.json) |
+| `rk wt done --json` | [wt-done.json](../src/repo_kit/schemas/wt-done.json) |
+| `rk wt list --json` | [wt-list.json](../src/repo_kit/schemas/wt-list.json) |
+| `rk fleet list --json` | [fleet-list.json](../src/repo_kit/schemas/fleet-list.json) |
+| `rk tasks check --json` | [tasks-check.json](../src/repo_kit/schemas/tasks-check.json) |
+| `rk tasks list --json` | [tasks-list.json](../src/repo_kit/schemas/tasks-list.json) |
+| `rk tasks show <id> --json` | [tasks-show.json](../src/repo_kit/schemas/tasks-show.json) |
+| `rk tasks next --json` | [tasks-next.json](../src/repo_kit/schemas/tasks-next.json) |
+| `rk tasks render [--check] --json` | [tasks-render.json](../src/repo_kit/schemas/tasks-render.json) |
+
+`wt start`'s `result` has `branch`, `task` (the id when started with `--task`, else null), `path`, `base` and
+`start_point`, plus `existed` (true when `--if-missing` returned
+a worktree that was already there), `setup` (`ran`, `skipped` or `already_done`) and `setup_left`
+(`{"changed": [...], "ignored": [...]}`: files setup left that would make `wt sync` or `wt done` refuse; both empty
+when the tree is clean).
+
+Every `rk tasks` command reads, except `render`, which writes only the tasks block of the `[tasks].render` file (under
+the write lock, with its `Changed:` list as `changed`; `--check` writes nothing). Unattended mode changes nothing for
+any of them. Each puts validation
+problems in `errors[]`, and warnings in `result.warnings[]` (`code` and `message`, with no `override`). A task file
+with errors makes every `rk tasks` command exit 1 with `ok` false, and its `result` is only `file`, `present` and the
+warnings. A bad argument (`unknown_task`, or an unknown `--phase`) exits 1 with `result` null. See
+[tasks.md](tasks.md).
+
+`rk doctor --json` and `rk status --json` keep their own `schema_version: 1` documents for now. Moving them, and the
+other commands, onto the envelope is planned (see [TODO.md](../TODO.md)).
+
+## The envelope
+
+```json
+{
+  "schema": "rk/1",
+  "command": "wt done",
+  "ok": false,
+  "changed": [],
+  "result": null,
+  "errors": [
+    {"code": "unpushed", "message": "1 unpushed commit(s) (--delete-unpushed loses them): ...", "override": "--delete-unpushed"}
+  ]
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `schema` | Always `rk/1` |
+| `command` | The command, such as `wt start` |
+| `ok` | `true` if the command did what was asked |
+| `changed` | What it changed, in order, even when it then failed |
+| `result` | The command's result object, or `null` on a failure |
+| `errors` | Empty when `ok`. Each has a stable `code`, a `message` for people, and `override`: the flag that would allow the refused thing, or `null` |
+
+The schemas ([envelope.json](../src/repo_kit/schemas/envelope.json) and the table above) are draft 2020-12 and ship in
+the wheel under `repo_kit/schemas`. `rk wt done` collects every reason it refuses, so `errors` can hold several.
+Overrides are for a person to choose: rk's own skills and tools never pass them unasked.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Done (`ok` is true) |
+| 1 | rk refused or the command failed: see `errors` |
+| 2 | Usage error (bad arguments), before anything ran |
+| 3 | The environment is the problem: `git`, `gh` or Git Bash is missing, or the remote can't be reached |
+
+The same codes apply without `--json`, where the message goes to stderr.
+
+## Error codes
+
+| Code | Raised by | Override |
+|---|---|---|
+| `invalid_branch`, `invalid_link` | `wt start` | |
+| `branch_exists`, `path_exists` | `wt start` | |
+| `base_mismatch` | `wt start --if-missing` | |
+| `base_missing` | `wt start`, `wt sync` | |
+| `link_missing` | `wt start --link` | |
+| `setup_failed`, `check_failed` | `wt start`, `wt sync` | |
+| `not_on_branch`, `no_worktree` | `wt sync`, `wt done` | |
+| `dirty_worktree` | `wt sync`; `wt done` | `--discard-changes` (`wt done` only) |
+| `merge_conflict`, `push_rejected` | `wt sync` | |
+| `branch_finished` | `wt sync` | |
+| `main_checkout`, `outside_worktree_root`, `inside_target` | `wt done` | |
+| `unmerged` | `wt done` | `--allow-unmerged` |
+| `unpushed` | `wt done` | `--delete-unpushed` |
+| `ignored_files`, `env_dir_tracked`, `remove_failed` | `wt done` | |
+| `repo_locked` | any write: `wt start\|sync\|done`, `sync`, `upgrade`, `branches prune --apply`, `fleet upgrade`, `tasks render` | wait longer: `RK_LOCK_TIMEOUT` |
+| `bad_lock_timeout` | any write, when `RK_LOCK_TIMEOUT` isn't a number | |
+| `unattended_override` | `wt done`, when unattended and `--allow-unmerged`, `--discard-changes` or `--delete-unpushed` is given | |
+| `person_only` | `github apply`, `configure`, `bootstrap`, `secrets *`, `fleet configure`, when unattended | |
+| `needs_person` | a question rk would ask (`sync --adopt`, the `install` retarget, `fleet upgrade`), when unattended | |
+| `bad_unattended` | any command, when `RK_UNATTENDED` isn't `1`, `true`, `yes`, `0`, `false`, `no` or empty | |
+| `no_home` | any command that reads the user config, when there is no home directory to expand `~` (set `REPO_KIT_CONFIG` and `worktree_root`) | |
+| `foreign_path` | any command that reads the user config, when `worktree_root` is a Windows path on Linux or macOS | |
+| `schema_version`, `bad_toml`, `unknown_key`, `bad_type`, `bad_id`, `duplicate_id` | `tasks *`, on the task file |
+| `unknown_phase`, `duplicate_phase_order` | `tasks *`, on the task file; `unknown_phase` also for `tasks list --phase` |
+| `unknown_dependency`, `self_dependency`, `dependency_cycle` | `tasks *`, on the task file |
+| `missing_acceptance`, `blocked_reason`, `bad_path` | `tasks *`, on the task file |
+| `task_file_missing` | `tasks *`, when `[tasks].file` names a file that isn't there |
+| `unknown_task` | `tasks show`, `wt start --task` |
+| `render_no_markers` | `tasks render` and `tasks check`, when the `[tasks].render` file exists without the tasks block (or with broken markers): nothing is written |
+| `render_out_of_sync` | `tasks render --check` and `tasks check`, when the `[tasks].render` file differs from the task file |
+| `task_not_ready` | `wt start --task`, when the task's derived state isn't `ready` (the message names it) |
+| `usage` | `wt start`, from the library, when a branch and a task are both given or neither. On the command line it is a usage error (exit 2) |
+| `shipped_not_marked`, `path_missing`, `depends_on_dropped` | `tasks *`, as warnings in `result.warnings`, never in `errors` |
+| `repo_unusable` | `fleet list` (one per repo that isn't its checkout) | |
+| `git_missing`, `gh_missing`, `bash_missing`, `fetch_failed`, `remote_unreachable` | any (exit 3) | |
+| `refused` | a refusal that has no code of its own yet | |
+| `environment` | an environment problem with no code of its own yet | |
+
+## Write lock
+
+rk's writes to a repo's shared Git state take `<git-common-dir>/rk.lock`, so several agents can run on one repo at once.
+A caller that can't get it waits up to `RK_LOCK_TIMEOUT` seconds (default 120; `0` refuses at once), prints
+`waiting for <holder>...` to stderr after a second, then fails with `repo_locked` (exit 1). The error names the holder
+(command, pid, host, start time). It is safe to retry on that code. Reads (`wt list`, `status`, `doctor`,
+`sync --check`, `fleet list|doctor|sync`, `tasks *` except a `tasks render` write) never take the lock. See
+[worktrees.md](worktrees.md#running-agents-in-parallel).
+
+## Unattended mode
+
+`rk --unattended ...` or `RK_UNATTENDED=1` (`1`, `true` or `yes` turn it on; empty, `0`, `false` or `no` leave it off;
+anything else fails with `bad_unattended`) makes rk never wait on a person. Mission Control sets it for every agent.
+
+- The three `wt done` overrides are rejected before anything runs, with `unattended_override`. The `override` field on
+  other errors stays in the JSON, so a caller can tell what a person could allow.
+- Commands for a person are refused with `person_only`: `github apply`, `configure`, `bootstrap`, `secrets *` and
+  `fleet configure`. `github` and `github diff` still run.
+- A question rk would ask fails with `needs_person` instead of a silent "no".
+- rk sets `GIT_TERMINAL_PROMPT=0` and `GH_PROMPT_DISABLED=1`, so git and gh children fail fast instead of waiting for a
+  credential, and `[worktree]` setup and check commands get no stdin (they read EOF).
+
+With `--json`, a refusal here is an ordinary `rk/1` envelope.
+
+## Stability
+
+Before 1.0, changes inside `rk/1` are additive: new keys, new error codes and new commands, never a renamed or removed
+key. A breaking change moves to `rk/2`. Read the keys you need and ignore the rest. Error codes are the thing to branch
+on; `message` is for people and can change.

@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 import repo_kit
-from repo_kit import files, git
+from repo_kit import files, git, lock, unattended
 from repo_kit.config import (
     REPO_CONFIG_NAME,
     ProjectConfig,
@@ -412,7 +412,12 @@ def retarget_prs(
 
 
 def ask(question: str) -> bool:
-    """Yes only when a person types it: with no terminal to ask on, the answer is no."""
+    """Yes only when a person types it: with no terminal to ask on, the answer is no.
+
+    Unattended, nobody can answer: refuse with `needs_person` instead of a silent no.
+    """
+    if unattended.enabled():
+        raise RkError(f"{question} Needs a person to answer.", code="needs_person")
     if not sys.stdin.isatty():
         print(f"{question} Not asked: there is no terminal to answer on.")
         return False
@@ -553,6 +558,18 @@ class UpgradeResult:
     files: tuple[str, ...]  # the shared files it creates or updates
 
 
+def _with_pin_row(plan: files.SyncPlan, version: str) -> files.SyncPlan:
+    """A copy of `plan` for display, with `.repo-kit.toml` shown as updated: the sync never
+    touches that seeded file, but the upgrade is about to move its pin line."""
+    row = files.FilePlan(
+        REPO_CONFIG_NAME, "seeded", files.Action.UPDATE, detail=f"version pin moves to {version}"
+    )
+    rows = [f for f in plan.files if f.path != REPO_CONFIG_NAME]
+    rows.append(row)
+    rows.sort(key=lambda f: f.path)
+    return replace(plan, files=rows)
+
+
 def upgrade(
     repo_root: Path,
     owner: str,
@@ -617,7 +634,7 @@ def upgrade(
     plan = files.plan_sync(
         repo_root, replace(config, version=version), owner, repo, templates, ref_sha
     )
-    say(files.summary(plan))
+    say(files.summary(_with_pin_row(plan, version) if new_text != old_text else plan))
     files.raise_if_refused(plan)
     result = UpgradeResult(
         config.version,
@@ -649,7 +666,10 @@ def upgrade(
 def run_upgrade(cwd: Path, version: str | None, *, changed: list[str]) -> None:
     """The command: move the pin of the checkout `cwd` is in."""
     repo_root, _url, owner, repo = _origin(cwd)
-    upgrade(repo_root, owner, repo, version, changed=changed, resolve_sha=git.resolve_release_sha)
+    with lock.repo_lock(repo_root, command="upgrade"):
+        upgrade(
+            repo_root, owner, repo, version, changed=changed, resolve_sha=git.resolve_release_sha
+        )
 
 
 def bootstrap(

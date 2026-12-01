@@ -1,0 +1,64 @@
+# Running rk in a container
+
+Mission Control (MC) runs its agents in a Linux container, on a Windows PC. rk works there with the same commands, once
+the container is set up as below. CI runs the whole suite in a slim Python image (`test (container)`), with no `gh`,
+so nothing here needs it installed.
+
+## One clone per environment
+
+Never bind-mount the host's checkout for MC's agents. Use the container's own clone, and put `worktree_root` on a
+container volume (such as `/work/wt`). Three things follow from sharing:
+
+- Worktrees made on the Windows host record `C:/...` paths in `.git/worktrees`, which the container can't follow, and
+  the reverse holds too. `rk doctor` warns (`worktree-foreign`) when a repo has worktrees in the other OS's format.
+- The [write lock](api.md#write-lock) is a `flock` held by one kernel. Two environments sharing a folder don't share a
+  lock.
+- A worktree root under `/mnt/c/...` or Docker Desktop's `/run/desktop/mnt/host/...` is slow, and its lock isn't
+  reliable. `rk doctor` warns (`worktree-root-mount`).
+
+This applies to any Windows checkout, not just MC's.
+
+## Config
+
+Mount a read-only config file and point `REPO_KIT_CONFIG` at it:
+
+```
+REPO_KIT_CONFIG=/config/repo-kit.toml
+```
+
+```toml
+worktree_root = "/work/wt"
+
+[fleet.repos]
+"GreenMachine582/repo-kit" = "/work/repo-kit"      # container paths, not the host's
+```
+
+`worktree_root` must be set: a container user often has no home directory, and without one rk refuses with
+`no_home` rather than guess `~/dev/wt`. A Windows-style `worktree_root` (`C:\...`) in a Linux config is refused with
+`foreign_path`.
+
+## Environment
+
+- `RK_UNATTENDED=1` for every agent process (see [api.md](api.md#unattended-mode)).
+- `git config --global --add safe.directory <repo>` when the repo's owner isn't the container's uid, or Git refuses
+  with "dubious ownership".
+
+## gh auth
+
+`GH_TOKEN` comes from the environment; there is no `gh auth login`.
+
+- Workers get none, or a read-only token (metadata and pull requests: read) if `wt list` and `wt done` should see PR
+  states.
+- Only MC's own `wt sync` step holds a token that can push (contents: write; pull requests: write, for the conflict
+  label). It runs only on your approval.
+- The App keys and `rk secrets` never enter the container.
+
+## Signing
+
+Commit signing for agent commits is still open: see [TODO.md](../TODO.md). Until it's decided, workers hold no signing
+key.
+
+## The lock
+
+rk's writes take `<git-common-dir>/rk.lock`, a kernel `flock`. It protects agents on one kernel and one filesystem:
+that is why each environment keeps its own clone, and why a worktree root on a Windows drive mount is warned about.
