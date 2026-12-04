@@ -38,6 +38,11 @@ _HEADER = re.compile(
 )
 # release-please's own PR, and the `dev` → `main` PR: both allowed whatever the title rule.
 _RELEASE_TITLE = re.compile(r"^(?:release: \S|chore\(main\): release \S)")
+# PR authors whose titles pass either rule. Dependabot copies its `commit-message.prefix` into the
+# title, so it's a conventional commit in a `not-conventional` repo; a `ci:` line is hidden in the
+# changelog, so the duplicate does no harm. The login comes from the event, and `[bot]` logins
+# belong to Apps, so no person can claim it.
+TITLE_EXEMPT_AUTHORS = ("dependabot[bot]",)
 _SCISSORS = "# ------------------------ >8 ------------------------"
 
 
@@ -98,9 +103,10 @@ def header_of(message: str) -> str:
     return ""
 
 
-def check_pr_title(title: str, rule: str) -> str | None:
-    """Why the PR title breaks `rule` (`[checks].pr_title`), or None if it's fine."""
-    if _RELEASE_TITLE.match(title):
+def check_pr_title(title: str, rule: str, author: str | None = None) -> str | None:
+    """Why the PR title breaks `rule` (`[checks].pr_title`), or None if it's fine. `author` is the
+    PR author's login, taken from the event, never from the title."""
+    if _RELEASE_TITLE.match(title) or author in TITLE_EXEMPT_AUTHORS:
         return None
     if rule == "not-conventional":
         # Case-insensitive: `Feat: x` would still read as a change to release-please.
@@ -157,12 +163,18 @@ def run_commit_msg(cwd: Path, message_file: Path, *, say: Callable[[str], None] 
     return 1
 
 
-def run_pr_title(cwd: Path, title: str, *, say: Callable[[str], None] = print) -> int:
-    """`rk check pr-title <title>`, by `[checks].pr_title`. Returns the exit code."""
+def run_pr_title(
+    cwd: Path, title: str, *, author: str | None = None, say: Callable[[str], None] = print
+) -> int:
+    """`rk check pr-title <title> [--author <login>]`, by `[checks].pr_title`. Returns the exit
+    code."""
     rule = load_repo_config(git.toplevel(cwd)).checks.pr_title
-    problem = check_pr_title(title, rule)
+    problem = check_pr_title(title, rule, author)
     if problem:
         say(problem)
         return 1
-    say(f"PR title OK ({rule})")
+    if author in TITLE_EXEMPT_AUTHORS:
+        say(f"PR title OK ({author} is exempt)")
+    else:
+        say(f"PR title OK ({rule})")
     return 0

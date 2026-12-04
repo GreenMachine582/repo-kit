@@ -121,6 +121,10 @@ The same for every repo on rk, so a lead session behaves the same in each:
 Done tasks stay in the file until the release, so `depends_on` keeps resolving and the release PR shows what it
 ships. Between releases the rendered view already holds open work only.
 
+**Release tasks** put releases in the plan. Each is `type = "chore"` and `owner = "you"`, sits in the phase it
+closes, and `depends_on` the tasks it ships. `rk tasks next` never hands it to a lead, and it becomes `ready` exactly
+when its batch is done, so `rk tasks list --owner you --ready` shows when to cut it.
+
 ## Staleness
 
 Dates aren't stored in the task file: rk reads them from git on every run, so they can't drift or be forgotten.

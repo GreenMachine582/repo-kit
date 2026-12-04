@@ -11,7 +11,7 @@ Replaces GTH's `commits` check. Four jobs:
 | Job | Checks |
 |---|---|
 | `commits` | Every commit in the PR is conventional, with a header of at most `commit_header_max`. Merge commits (including bot merges and **Update branch**) are skipped |
-| `pr-title` | `not-conventional`: the title must not parse as a conventional commit (stops duplicate changelog lines with merge commits). `conventional`: the title must parse (for squash repos). Release PRs (`release: …`, `chore(main): release …`) are allowed |
+| `pr-title` | `not-conventional`: the title must not parse as a conventional commit (stops duplicate changelog lines with merge commits). `conventional`: the title must parse (for squash repos). Release PRs (`release: …`, `chore(main): release …`) and Dependabot's PRs are allowed |
 | `managed-files` | `rk sync --check` passes |
 | `tasks` | The task file is valid and its `[tasks].render` file is in sync ([tasks.md](tasks.md)). Passes with "no task file" when the repo has none |
 
@@ -36,7 +36,7 @@ its own `repo_kit/` folder and pass its own checks. `tests/unit/test_workflows.p
 | Job | Checks out | Runs |
 |---|---|---|
 | `commits` | The PR head, with every branch | `rk check commits origin/<base>..<head>`, where `<base>` is the PR's live base (`dev`, or the parent of a chained PR) |
-| `pr-title` | The merge ref, for `[checks].pr_title` | `rk check pr-title "<title>"`. The title reaches the step through `env`, never inline |
+| `pr-title` | The merge ref, for `[checks].pr_title` | `rk check pr-title "<title>" --author "<login>"`. The title and the PR author's login reach the step through `env`, never inline |
 | `managed-files` | The merge ref: what lands if the PR merges | `rk sync --check` |
 | `tasks` | The merge ref | `rk tasks check --offline`, then `rk tasks render --check`. A `shipped` warning doesn't fail it |
 
@@ -58,6 +58,10 @@ The rules are implemented once in `repo_kit/checks.py` and unit-tested, so the o
   `[checks].commit_header_max` characters. Git's own `Revert "…"` subject isn't conventional: write `revert: …`.
 - **PR titles:** `not-conventional` is matched case-insensitively, so `Feat: x` is refused too. `release: …` and
   `chore(main): release …` pass under either rule.
+- **Dependabot:** a PR whose author is `dependabot[bot]` passes either rule. Dependabot copies its
+  `commit-message.prefix` into the title, and its commit already passes `commits`. The author comes from the event,
+  never from the title, and a `[bot]` login belongs to an App, so no person can claim it. Keep the prefix to a type
+  the changelog hides, such as `ci` or `chore(deps)`. A visible type such as `fix(deps)` lists the change twice.
 - **Messages:** the hook reads the first line Git will keep. Comment lines and everything below the `commit -v`
   scissors line are ignored. During a merge it passes, as CI skips merge commits.
 
@@ -67,7 +71,7 @@ The rules are implemented once in `repo_kit/checks.py` and unit-tested, so the o
 |---|---|---|
 | `rk check commits <range>` | Checks every non-merge commit in the range (`git log --no-merges`), and prints each problem with its short SHA | 1 if any commit fails |
 | `rk check commit-msg <file>` | Checks one message file. Run by the hook | 1 to stop the commit |
-| `rk check pr-title <title>` | Checks a title against `[checks].pr_title` | 1 if it breaks the rule |
+| `rk check pr-title <title> [--author <login>]` | Checks a title against `[checks].pr_title`. With `--author dependabot[bot]` any title passes | 1 if it breaks the rule |
 
 ### The `commit-msg` hook
 
