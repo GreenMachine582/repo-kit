@@ -9,7 +9,19 @@ the block. Items are tagged **(you)** when only the repo owner can do them (admi
 unless pulled forward.
 
 <!-- >>> repo-kit: tasks -->
-## Next: Phase 2, pilot on photo-ledger (`main` only → `dev-main`, pinned to 0.4.0)
+## Next: upkeep
+
+Small fixes that unblock day-to-day work, then a release. The release task is yours and depends on the tasks it ships,
+so `rk tasks next` reaches it exactly when they're done (docs/tasks.md#lifecycle).
+
+Done when Dependabot PRs pass on their own, the task file can't be committed out of sync, and a release has shipped.
+
+- [ ] **(lead)** Dependabot PRs pass pr-title and skip CI they don't need #91
+- [ ] **(lead)** A local hook refuses committing tasks.toml with TODO.md out of sync
+- [ ] **(you)** Release: repo starters, task staleness, Dependabot and render hook
+- [ ] **(lead)** release_due: warn when enough has merged since the last tag
+
+## Phase 2, pilot on photo-ledger (`main` only → `dev-main`, pinned to 0.4.0)
 
 Steps are in [docs/adoption.md](docs/adoption.md#photo-ledger). On 2026-11-17 and 2026-11-18 these passed:
 - adoption, the branch model and worktrees;

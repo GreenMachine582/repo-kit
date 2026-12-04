@@ -247,7 +247,7 @@ def _check(kind: str) -> Handler:
             return checks.run_commits(Path.cwd(), args.range)
         if kind == "commit-msg":
             return checks.run_commit_msg(Path.cwd(), Path(args.file))
-        return checks.run_pr_title(Path.cwd(), args.title)
+        return checks.run_pr_title(Path.cwd(), args.title, author=args.author)
 
     return handler
 
@@ -533,6 +533,9 @@ def _add_pr_side(sub: SubParsers) -> None:
     msg.set_defaults(handler=_check("commit-msg"))
     title = check_sub.add_parser("pr-title", help="check a PR title against [checks].pr_title")
     title.add_argument("title")
+    title.add_argument(
+        "--author", help="the PR author's login, from the event; Dependabot's PRs are exempt"
+    )
     title.set_defaults(handler=_check("pr-title"))
 
 

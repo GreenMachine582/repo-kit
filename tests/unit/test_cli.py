@@ -117,7 +117,6 @@ def test_doctor_json_flag_is_passed_on(monkeypatch):
     [
         (["check", "commits", "origin/dev..HEAD"], "run_commits", "origin/dev..HEAD"),
         (["check", "commit-msg", ".git/COMMIT_EDITMSG"], "run_commit_msg", ".git/COMMIT_EDITMSG"),
-        (["check", "pr-title", "Add worktree commands"], "run_pr_title", "Add worktree commands"),
     ],
 )
 def test_check_commands_reach_checks_and_return_its_code(monkeypatch, argv, target, expected):
@@ -130,6 +129,21 @@ def test_check_commands_reach_checks_and_return_its_code(monkeypatch, argv, targ
     monkeypatch.setattr(checks, target, fake)
     assert main(argv) == 1
     assert [s.replace("\\", "/") for s in seen] == [expected]
+
+
+@pytest.mark.parametrize(
+    ("extra", "author"), [([], None), (["--author", "dependabot[bot]"], "dependabot[bot]")]
+)
+def test_check_pr_title_passes_the_title_and_author(monkeypatch, extra, author):
+    seen = []
+
+    def fake(_cwd, title, *, author):
+        seen.append((title, author))
+        return 1
+
+    monkeypatch.setattr(checks, "run_pr_title", fake)
+    assert main(["check", "pr-title", "Add worktree commands", *extra]) == 1
+    assert seen == [("Add worktree commands", author)]
 
 
 @pytest.mark.parametrize(("argv", "hooks"), [(["install"], False), (["install", "--hooks"], True)])
