@@ -11,6 +11,7 @@ from repo_kit import (
     doctor,
     github_config,
     reconcile,
+    tasks,
 )
 from repo_kit.cli import main
 from repo_kit.reconcile import Action, Report, Row
@@ -129,6 +130,13 @@ def test_check_commands_reach_checks_and_return_its_code(monkeypatch, argv, targ
     monkeypatch.setattr(checks, target, fake)
     assert main(argv) == 1
     assert [s.replace("\\", "/") for s in seen] == [expected]
+
+
+def test_check_pre_commit_reaches_tasks_and_returns_its_code(monkeypatch):
+    seen = []
+    monkeypatch.setattr(tasks, "run_pre_commit", lambda cwd: seen.append(cwd) or 1)
+    assert main(["check", "pre-commit"]) == 1
+    assert seen == [Path.cwd()]
 
 
 @pytest.mark.parametrize(

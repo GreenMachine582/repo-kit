@@ -311,49 +311,71 @@ def write_plugin_settings(repo_root: Path, text: str, changed: list[str]) -> Non
 
 
 HOOK_MARKER = "# Installed by `rk install --hooks`"
-HOOK_TEXT = f"""#!/bin/sh
-{HOOK_MARKER}: repo-kit's commit rules (checks.py).
+
+
+def _hook_text(name: str, purpose: str, command: str) -> str:
+    return f"""#!/bin/sh
+{HOOK_MARKER}: {purpose}.
 if ! command -v rk >/dev/null 2>&1; then
-  echo "rk isn't on PATH: commit-msg check skipped" >&2
+  echo "rk isn't on PATH: {name} check skipped" >&2
   exit 0
 fi
-exec rk check commit-msg "$1"
+exec {command}
 """
 
 
-def plan_hook(repo_root: Path) -> Path | None:
-    """Where the commit-msg hook must be written, or None if it's already there.
+# The hooks `rk install --hooks` writes, by name: the line each runs, which is also the line to add
+# by hand to another tool's hook.
+HOOK_COMMANDS = {
+    "commit-msg": 'rk check commit-msg "$1"',
+    "pre-commit": "rk check pre-commit",
+}
+_HOOK_PURPOSES = {
+    "commit-msg": "repo-kit's commit rules (checks.py)",
+    "pre-commit": "the task file and its render file go in together",
+}
+HOOKS = {
+    name: _hook_text(name, _HOOK_PURPOSES[name], command) for name, command in HOOK_COMMANDS.items()
+}
+
+
+def plan_hooks(repo_root: Path) -> list[tuple[str, Path]]:
+    """The hooks that must be written, and where: those already there and unchanged are left out.
 
     Refuses, before anything is written, when another tool's hook is in the way.
     """
-    path = git.git_path(repo_root, "hooks/commit-msg")
-    if not path.is_file():
-        return path
-    current = files.lf(path.read_text(encoding="utf-8", errors="replace"))
-    if current == HOOK_TEXT:
-        return None
-    if HOOK_MARKER not in current:
-        raise RkError(
-            f"{path} is another tool's commit-msg hook, so rk won't replace it. Add "
-            '`rk check commit-msg "$1"` to it by hand, or remove it and re-run '
-            "`rk install --hooks`."
-        )
-    return path
+    wanted = []
+    for name, text in HOOKS.items():
+        path = git.git_path(repo_root, f"hooks/{name}")
+        if not path.is_file():
+            wanted.append((name, path))
+            continue
+        current = files.lf(path.read_text(encoding="utf-8", errors="replace"))
+        if current == text:
+            continue
+        if HOOK_MARKER not in current:
+            raise RkError(
+                f"{path} is another tool's {name} hook, so rk won't replace it. Add "
+                f"`{HOOK_COMMANDS[name]}` to it by hand, or remove it and re-run "
+                "`rk install --hooks`."
+            )
+        wanted.append((name, path))
+    return wanted
 
 
-def write_hook(repo_root: Path, path: Path, changed: list[str]) -> None:
+def write_hook(repo_root: Path, name: str, path: Path, changed: list[str]) -> None:
     if path.is_file():
         backup = files.new_backup_root(repo_root) / "hooks" / path.name
         backup.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(path, backup)
-        changed.append(f"backed up the old commit-msg hook to {backup}")
+        changed.append(f"backed up the old {name} hook to {backup}")
         verb = "updated"
     else:
         verb = "installed"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(HOOK_TEXT, encoding="utf-8", newline="\n")
+    path.write_text(HOOKS[name], encoding="utf-8", newline="\n")
     path.chmod(0o755)
-    changed.append(f"{verb} the commit-msg hook at {path}")
+    changed.append(f"{verb} the {name} hook at {path}")
 
 
 def base_branch_missing(repo_root: Path, config: RepoConfig) -> bool:
@@ -460,14 +482,14 @@ def install(
     say(files.summary(plan))
     files.raise_if_refused(plan)
     settings = plan_plugin_settings(repo_root)
-    hook = plan_hook(repo_root) if hooks else None
+    wanted_hooks = plan_hooks(repo_root) if hooks else []
     create_base = base_branch_missing(repo_root, config)
 
     files.apply_plan(repo_root, plan, changed)
     if settings is not None:
         write_plugin_settings(repo_root, settings, changed)
-    if hook is not None:
-        write_hook(repo_root, hook, changed)
+    for name, path in wanted_hooks:
+        write_hook(repo_root, name, path, changed)
     if create_base:
         create_base_branch(repo_root, config, changed, say)
     retarget_prs(github, config, changed=changed, confirm=confirm, say=say)

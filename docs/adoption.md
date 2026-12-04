@@ -39,8 +39,9 @@ list is what to review and commit.
    `dev` only after a yes. It looks at the PRs as they are now, so a run that was declined can be finished by running
    `install` again. With no terminal to ask on, nothing is retargeted.
 
-`--hooks` also installs the `commit-msg` hook ([checks-and-release.md](checks-and-release.md#the-commit-msg-hook)),
-which is checked with the other steps before anything is written.
+`--hooks` also installs the `commit-msg` and `pre-commit` hooks
+([checks-and-release.md](checks-and-release.md#the-hooks)). They're checked with the other steps before anything is
+written.
 
 ## `upgrade`, step by step
 
