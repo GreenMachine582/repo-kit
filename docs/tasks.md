@@ -197,6 +197,9 @@ It writes **only a block**, between `<!-- >>> repo-kit: tasks -->` and `<!-- <<<
   ends with a `Changed:` list. Running it again changes nothing.
 - **`--check`** writes nothing. It prints a unified diff and fails with `render_out_of_sync` when the file differs.
   `rk tasks check` reports the same, so a PR that edits `tasks.toml` and forgets to render fails.
+- **At commit time**, the `pre-commit` hook from `rk install --hooks` catches the same thing before it's pushed. It
+  compares the staged task file with the staged render file, and refuses with `render_out_of_sync`, naming
+  `rk tasks render` and the `git add` to follow it ([checks-and-release.md](checks-and-release.md#the-hooks)).
 
 Workers leave `tasks.toml` and the rendered file alone. The lead edits `tasks.toml` after merges and runs
 `rk tasks render` ([Lifecycle](#lifecycle)).

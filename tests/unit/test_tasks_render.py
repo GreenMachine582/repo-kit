@@ -10,7 +10,7 @@ import pytest
 from repo_kit.config import TasksConfig
 from repo_kit.errors import RkError
 from repo_kit.files import markers
-from repo_kit.tasks import Loaded, parse_text, plan_render, render_block
+from repo_kit.tasks import Loaded, parse_text, plan_render, plan_render_text, render_block
 
 START, END = markers("TODO.md", "tasks")
 
@@ -204,6 +204,20 @@ def test_broken_markers_are_refused_too(tmp_path, text):
     with pytest.raises(RkError) as caught:
         plan_render(loaded(tmp_path))
     assert caught.value.code == "render_no_markers"
+
+
+def test_plan_render_text_judges_given_text_not_the_disk(tmp_path):
+    # The pre-commit check passes the staged text: what's on disk must not matter.
+    file, path = parsed().file, tmp_path / "TODO.md"
+    wanted = f"{START}\n{render_block(file)}{END}\n"
+    assert plan_render_text(file, "TODO.md", path, wanted).in_sync
+    assert plan_render_text(file, "TODO.md", path, wanted.replace("\n", "\r\n")).in_sync
+    assert plan_render_text(file, "TODO.md", path, None).state == "created"
+    assert plan_render_text(file, "TODO.md", path, f"{START}\nold\n{END}\n").state == "updated"
+    with pytest.raises(RkError) as caught:
+        plan_render_text(file, "TODO.md", path, "no markers\n")
+    assert caught.value.code == "render_no_markers"
+    assert not path.exists()
 
 
 def test_text_outside_the_markers_is_kept(tmp_path):

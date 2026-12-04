@@ -908,11 +908,17 @@ def plan_render(loaded: Loaded) -> RenderPlan:
     no block, or with broken markers: rk never overwrites a file it doesn't have a block in."""
     rel = loaded.config.render
     path = loaded.root / rel
-    body = render_block(loaded.file)
-    if not path.is_file():
+    raw = path.read_bytes().decode("utf-8") if path.is_file() else None
+    return plan_render_text(loaded.file, rel, path, raw)
+
+
+def plan_render_text(file: TaskFile, rel: str, path: Path, raw: str | None) -> RenderPlan:
+    """`plan_render` for given text: `raw` is the render file's content, None if it doesn't exist.
+    The pre-commit check passes the staged content, `render` the working tree's."""
+    body = render_block(file)
+    if raw is None:
         wanted = files.with_block("", rel, RENDER_BLOCK, body, None)
         return RenderPlan(rel, path, None, wanted, False)
-    raw = path.read_bytes().decode("utf-8")
     text = files.lf(raw)
     try:
         span = files.find_block(text, rel, RENDER_BLOCK)
@@ -973,6 +979,44 @@ def render(cwd: Path, check_only: bool) -> Outcome:
     result = {**base, "render": plan.rel, "state": plan.state, "diff": ""}
     lines = ["Changed:", *(f"  - {c}" for c in changed)] if changed else ["Changed: nothing"]
     return Outcome(result, lines, changed=changed)
+
+
+def staged_render(cwd: Path) -> Outcome:
+    """The pre-commit check: the staged task file against the staged render file, so a commit can't
+    carry one without the other. It reads the index only: it never writes, stages or takes the lock.
+
+    Silent when there's nothing to check: no `[tasks]` table, no render file, or neither staged.
+    """
+    root = git.toplevel(cwd)
+    config = load_repo_config(root).tasks
+    if not has_repo_config_table(root, "tasks") or not config.render:
+        return Outcome(None)
+    if not {config.file, config.render} & set(git.staged_paths(root)):
+        return Outcome(None)
+    text = git.index_text(root, config.file)
+    if text is None:
+        return Outcome(None)  # the task file is being removed: `pr-checks / tasks` judges that
+
+    def exists(entry: str) -> bool:
+        return (root / entry).exists()
+
+    validation = parse_text(text, config.file, exists)
+    if validation.file is None:
+        hint = f"{config.file} as staged isn't valid: fix it (see `rk tasks check`), then stage it"
+        return Outcome(None, [hint], errors=list(validation.errors))
+    staged = git.index_text(root, config.render)
+    try:
+        plan = plan_render_text(validation.file, config.render, root / config.render, staged)
+    except RkError as exc:
+        return Outcome(None, errors=exc.errors)
+    if plan.in_sync:
+        return Outcome(None)
+    problem = Problem(
+        "render_out_of_sync",
+        f"{plan.rel} as staged is out of sync with {config.file}: run `rk tasks render`, then "
+        f"`git add {plan.rel}`",
+    )
+    return Outcome(None, plan.diff().splitlines(), errors=[problem])
 
 
 # --- loading and reporting -------------------------------------------------------------------
@@ -1319,6 +1363,11 @@ def next_task(cwd: Path, owner: str = "lead", offline: bool = False) -> Outcome:
 
 def run_render(cwd: Path, as_json: bool, check_only: bool) -> int:
     return _guard("tasks render", as_json, lambda: render(cwd, check_only))
+
+
+def run_pre_commit(cwd: Path) -> int:
+    """`rk check pre-commit`, as the `pre-commit` hook runs it. Returns the exit code."""
+    return _finish("check pre-commit", False, staged_render(cwd))
 
 
 def run_check(cwd: Path, as_json: bool, offline: bool) -> int:

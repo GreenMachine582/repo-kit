@@ -247,6 +247,10 @@ def _check(kind: str) -> Handler:
             return checks.run_commits(Path.cwd(), args.range)
         if kind == "commit-msg":
             return checks.run_commit_msg(Path.cwd(), Path(args.file))
+        if kind == "pre-commit":
+            from repo_kit import tasks
+
+            return tasks.run_pre_commit(Path.cwd())
         return checks.run_pr_title(Path.cwd(), args.title, author=args.author)
 
     return handler
@@ -531,6 +535,10 @@ def _add_pr_side(sub: SubParsers) -> None:
     msg = check_sub.add_parser("commit-msg", help="check one message file (commit-msg hook)")
     msg.add_argument("file")
     msg.set_defaults(handler=_check("commit-msg"))
+    pre = check_sub.add_parser(
+        "pre-commit", help="check the staged task file against its render (pre-commit hook)"
+    )
+    pre.set_defaults(handler=_check("pre-commit"))
     title = check_sub.add_parser("pr-title", help="check a PR title against [checks].pr_title")
     title.add_argument("title")
     title.add_argument(
@@ -574,7 +582,9 @@ def _add_setup_side(sub: SubParsers) -> None:
         "install", help="seed .repo-kit.toml, sync, add the plugin, create the base branch"
     )
     install.add_argument("--profile", default="dev-main", choices=["dev-main"])
-    install.add_argument("--hooks", action="store_true", help="also install the commit-msg hook")
+    install.add_argument(
+        "--hooks", action="store_true", help="also install the commit-msg and pre-commit hooks"
+    )
     install.set_defaults(handler=_install)
 
     configure = sub.add_parser(
