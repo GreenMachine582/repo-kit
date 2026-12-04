@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.6.0](https://github.com/GreenMachine582/repo-kit/compare/v0.5.0...v0.6.0) (2026-12-04)
+
+
+### Features
+
+* **checks:** a pre-commit hook refuses a task file out of sync ([06fbbe7](https://github.com/GreenMachine582/repo-kit/commit/06fbbe760d98fe19801c99101021e233f586a307))
+* **starters:** repo starters and their renderer, moved from mission-control ([6082fad](https://github.com/GreenMachine582/repo-kit/commit/6082fade42a2acb270eb7b79fe4fbb707b0fd563))
+* **tasks:** derive staleness from git, and one task lifecycle ([7c322d0](https://github.com/GreenMachine582/repo-kit/commit/7c322d06985b839691b522565df8dd9b29501b1a))
+* **tasks:** warn release_due when enough has merged since the tag ([1b6cefa](https://github.com/GreenMachine582/repo-kit/commit/1b6cefaa11630f184df27557294b1c7d6dd8b8b8))
+
+
+### Bug Fixes
+
+* **checks:** exempt Dependabot PRs from the pr-title rule ([59a5f46](https://github.com/GreenMachine582/repo-kit/commit/59a5f46eb60e7eaa312b30555585b7c4fec1dcaa))
+* **github:** show GitHub's error body when a gh call fails ([87568f7](https://github.com/GreenMachine582/repo-kit/commit/87568f7b02668f27b426948611b55c9f3d3b68cd))
+
 ## [0.5.0](https://github.com/GreenMachine582/repo-kit/compare/v0.4.0...v0.5.0) (2026-12-01)
 
 
