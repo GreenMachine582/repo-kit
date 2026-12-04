@@ -1,4 +1,5 @@
-"""`rk check commits`, `rk check commit-msg` and `rk install --hooks`, against real Git."""
+"""`rk check commits`, `rk check commit-msg` and `rk install --hooks`, against real Git.
+`rk check pre-commit` has its own file, test_tasks_pre_commit.py."""
 
 from __future__ import annotations
 
@@ -16,6 +17,7 @@ from repo_kit.errors import RkError
 from repo_kit.git import run as git_run
 
 HOOK = Path(".git/hooks/commit-msg")
+PRE_COMMIT = Path(".git/hooks/pre-commit")
 
 
 @pytest.fixture(autouse=True)
@@ -80,16 +82,17 @@ def test_commit_msg_checks_the_file(clone, tmp_path):
     assert said[-1].startswith("Types: feat, fix")
 
 
-def test_install_hooks_writes_an_executable_hook_once(clone, github):
+def test_install_hooks_writes_each_executable_hook_once(clone, github):
     work = clone("work")
 
     changed = install(work, github)
 
-    hook = work / HOOK
-    assert hook.read_text(encoding="utf-8") == bootstrap.HOOK_TEXT
-    assert f"installed the commit-msg hook at {hook}" in changed
-    if os.name != "nt":
-        assert hook.stat().st_mode & stat.S_IXUSR
+    for name in ("commit-msg", "pre-commit"):
+        hook = work / ".git" / "hooks" / name
+        assert hook.read_text(encoding="utf-8") == bootstrap.HOOKS[name]
+        assert f"installed the {name} hook at {hook}" in changed
+        if os.name != "nt":
+            assert hook.stat().st_mode & stat.S_IXUSR
     assert install(work, github) == []
 
 
@@ -97,6 +100,7 @@ def test_without_hooks_no_hook_is_written(clone, github):
     work = clone("work")
     install(work, github, hooks=False)
     assert not (work / HOOK).exists()
+    assert not (work / PRE_COMMIT).exists()
 
 
 def test_an_older_rk_hook_is_backed_up_and_replaced(clone, github):
@@ -106,7 +110,7 @@ def test_an_older_rk_hook_is_backed_up_and_replaced(clone, github):
 
     changed = install(work, github)
 
-    assert (work / HOOK).read_text(encoding="utf-8") == bootstrap.HOOK_TEXT
+    assert (work / HOOK).read_text(encoding="utf-8") == bootstrap.HOOKS["commit-msg"]
     assert f"updated the commit-msg hook at {work / HOOK}" in changed
     (backup_line,) = [c for c in changed if c.startswith("backed up the old commit-msg hook")]
     assert Path(backup_line.rsplit(" to ", 1)[1]).read_text(encoding="utf-8") == old
@@ -121,6 +125,20 @@ def test_another_tools_hook_is_refused_before_anything_is_written(clone, github)
         install(work, github)
 
     assert (work / HOOK).read_text(encoding="utf-8") == foreign
+    assert git(work, "status", "--porcelain") == ""
+
+
+def test_another_tools_pre_commit_hook_is_refused_before_any_hook_is_written(clone, github):
+    work = clone("work")
+    foreign = "#!/bin/sh\npre-commit run\n"
+    (work / PRE_COMMIT).parent.mkdir(parents=True, exist_ok=True)
+    (work / PRE_COMMIT).write_text(foreign, encoding="utf-8")
+
+    with pytest.raises(RkError, match="another tool's pre-commit hook.*`rk check pre-commit`"):
+        install(work, github)
+
+    assert (work / PRE_COMMIT).read_text(encoding="utf-8") == foreign
+    assert not (work / HOOK).exists()
     assert git(work, "status", "--porcelain") == ""
 
 

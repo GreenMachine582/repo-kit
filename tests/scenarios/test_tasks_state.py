@@ -158,8 +158,11 @@ def test_states_from_branches_and_prs(repo, github, capfd):
         "hotel": "ready",
         "india": "done",
     }
-    assert rows["alpha"]["claim"] == {"local": True, "remote": False, "pr": None}
-    assert rows["bravo"]["claim"] == {"local": False, "remote": True, "pr": None}
+    for task_id, local in (("alpha", True), ("bravo", False)):
+        claim = rows[task_id]["claim"]
+        assert claim["local"] is local and claim["remote"] is not local and claim["pr"] is None
+        assert claim["last_commit"]  # the branch's tip: a claimed task has some activity date
+    assert rows["golf"]["claim"]["last_commit"] is None and rows["golf"]["touched"]
     assert rows["charlie"]["claim"]["pr"] == {"number": 1, "state": "open"}
     assert rows["delta"]["claim"]["pr"] == {"number": 2, "state": "merged"}
     assert rows["echo"]["claim"]["local"] is True  # `rkTask` points at work/elsewhere

@@ -95,6 +95,17 @@ def test_release_titles_pass_either_rule(rule, title):
     assert check_pr_title(title, rule) is None
 
 
+@pytest.mark.parametrize("rule", ["not-conventional", "conventional"])
+def test_dependabot_titles_pass_either_rule(rule):
+    title = "ci: Bump actions/checkout from 7.0.0 to 7.0.1"
+    assert check_pr_title(title, rule, "dependabot[bot]") is None
+
+
+@pytest.mark.parametrize("author", [None, "octocat", "dependabot", "Dependabot[bot]"])
+def test_only_dependabots_own_login_is_exempt(author):
+    assert check_pr_title("ci: Bump x from 1 to 2", "not-conventional", author) is not None
+
+
 def test_the_conventional_rule_requires_a_conventional_title():
     assert check_pr_title("feat: add x", "conventional") is None
     problem = check_pr_title("Add x", "conventional")

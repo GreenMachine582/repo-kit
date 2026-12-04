@@ -13,6 +13,7 @@ from harness import git
 from repo_kit import github_config, rulesets, settings
 from repo_kit.config import RepoConfig
 from repo_kit.errors import RkError
+from repo_kit.github import GitHubError
 
 CONFIG = RepoConfig()
 OTHER = {"id": 7, "name": "release tags", "target": "tag", "rules": [{"type": "creation"}]}
@@ -169,3 +170,28 @@ def test_a_default_branch_missing_on_origin_is_left_out(clone, fresh, origin):
     assert "created ruleset `repo-kit: dev`" in changed
     assert code == 1  # still differs: the default branch
     assert "Still different after applying:" in said
+
+
+class RefusingSetup(FakeRepoSetup):
+    """GitHub rejects one ruleset, as it does a bypass actor for an App not on the repo."""
+
+    def create_ruleset(self, payload):
+        if payload["name"] == "repo-kit: main":
+            raise GitHubError("gh: Validation Failed (HTTP 422)\n- Invalid actor")
+        super().create_ruleset(payload)
+
+
+def test_apply_names_the_refused_step_and_what_already_changed(clone):
+    work = clone("work")
+    setup = RefusingSetup()
+    setup.settings = settings.build(CONFIG)
+
+    with pytest.raises(GitHubError) as caught:
+        apply(work, setup)
+
+    message = str(caught.value)
+    assert message.startswith("couldn't create ruleset `repo-kit: main`: gh: Validation Failed")
+    assert "- Invalid actor" in message
+    assert "  - created ruleset `repo-kit: dev`" in message
+    assert "backed up the previous settings and rulesets to" in message
+    assert setup.writes == ["ruleset create repo-kit: dev"]  # stops at the refusal

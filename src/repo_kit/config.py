@@ -146,6 +146,12 @@ class TasksConfig:
     file: str = "tasks.toml"
     # A Markdown file with a generated tasks block that `rk tasks render` keeps in sync ("" = none).
     render: str = ""
+    # Warn about an open or blocked task not edited in the task file for this many days (0 = off).
+    stale_days: int = 90
+    # Warn about a task in progress whose branch has had no commit for this many days (0 = off).
+    idle_claim_days: int = 14
+    # Warn `release_due` once this many feat/fix commits have landed since the latest tag (0 = off).
+    release_every: int = 5
 
 
 @dataclass(frozen=True)
@@ -297,6 +303,14 @@ def _check_tasks(tasks: TasksConfig, source: Path) -> None:
             )
     if not tasks.file.strip():
         raise ConfigError(f"{source}: `tasks.file` can't be empty")
+    counts = (
+        ("stale_days", tasks.stale_days),
+        ("idle_claim_days", tasks.idle_claim_days),
+        ("release_every", tasks.release_every),
+    )
+    for key, number in counts:
+        if number < 0:
+            raise ConfigError(f"{source}: `tasks.{key}` must be 0 (off) or more, got {number}")
     if tasks.render:
         norm = tasks.render.replace("\\", "/").lower()
         if norm == tasks.file.replace("\\", "/").lower():

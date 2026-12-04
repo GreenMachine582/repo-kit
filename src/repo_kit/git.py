@@ -282,6 +282,18 @@ def ignored_paths(cwd: Path) -> list[str]:
     return [e[3:] for e in proc.stdout.split("\0") if e.startswith("!! ")]
 
 
+def staged_paths(cwd: Path) -> list[str]:
+    """Paths the next commit changes (added, modified, deleted or renamed), relative to the top."""
+    proc = run(["diff", "--cached", "--name-only", "-z", "--no-renames"], cwd)
+    return [name for name in proc.stdout.split("\0") if name]
+
+
+def index_text(cwd: Path, path: str) -> str | None:
+    """The staged content of `path` (relative to the top), or None if it isn't in the index."""
+    proc = run(["show", f":{path}"], cwd, check=False)
+    return proc.stdout if proc.returncode == 0 else None
+
+
 def merge_in_progress(cwd: Path) -> bool:
     return ref_exists(cwd, "MERGE_HEAD")
 

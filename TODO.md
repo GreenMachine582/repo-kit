@@ -9,7 +9,16 @@ the block. Items are tagged **(you)** when only the repo owner can do them (admi
 unless pulled forward.
 
 <!-- >>> repo-kit: tasks -->
-## Next: Phase 2, pilot on photo-ledger (`main` only → `dev-main`, pinned to 0.4.0)
+## Next: upkeep
+
+Small fixes that unblock day-to-day work, then a release. The release task is yours and depends on the tasks it ships,
+so `rk tasks next` reaches it exactly when they're done (docs/tasks.md#lifecycle).
+
+Done when Dependabot PRs pass on their own, the task file can't be committed out of sync, and a release has shipped.
+
+- [ ] **(you)** Release: starters, task staleness, Dependabot, render hook, release_due
+
+## Phase 2, pilot on photo-ledger (`main` only → `dev-main`, pinned to 0.4.0)
 
 Steps are in [docs/adoption.md](docs/adoption.md#photo-ledger). On 2026-11-17 and 2026-11-18 these passed:
 - adoption, the branch model and worktrees;
@@ -59,6 +68,18 @@ Done when every command MC calls has `--json` on the envelope.
 - [ ] **(lead)** rk wt publish: re-create local commits through the Git Data API
 - [ ] **(lead)** --json on the remaining commands; doctor and status on the envelope
 
+## Repo creation: `rk new` and adopt
+
+Moved from Mission Control (mission-control#18): creating and adopting repos belongs here, next to `rk bootstrap`, so
+MC's factory works through repos that come ready. The starters and their renderer are already here
+([docs/starters.md](docs/starters.md)).
+
+Done when `rk new` makes a bootstrapped repo from a starter, with a first `tasks.toml`.
+
+- [ ] **(lead)** rk install seeds a first tasks.toml and the TODO.md block
+- [ ] **(lead)** rk new: a new GitHub repo from a starter, bootstrapped
+- [ ] **(lead)** CI runs each starter's own checks on release PRs
+
 ## 1.0: rk as the agent API, 1.0
 
 Done when the API is frozen and MC's own repos are managed by rk.
@@ -75,6 +96,7 @@ Done when the API is frozen and MC's own repos are managed by rk.
 Registered, not planned. Each is picked up on its own, after Phase 4, unless pulled forward.
 
 - **(lead)** use-local-gth extra: a managed scripts/use-local-gth.sh
+- **(lead)** More repo starters: web app, CLI, infra
 - **(lead)** Issue → task import (one-way)
 - **(lead)** Key validation in rk configure
 - **(lead)** main-only profile, for a trunk-only flow

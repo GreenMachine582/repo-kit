@@ -11,7 +11,7 @@ Replaces GTH's `commits` check. Four jobs:
 | Job | Checks |
 |---|---|
 | `commits` | Every commit in the PR is conventional, with a header of at most `commit_header_max`. Merge commits (including bot merges and **Update branch**) are skipped |
-| `pr-title` | `not-conventional`: the title must not parse as a conventional commit (stops duplicate changelog lines with merge commits). `conventional`: the title must parse (for squash repos). Release PRs (`release: …`, `chore(main): release …`) are allowed |
+| `pr-title` | `not-conventional`: the title must not parse as a conventional commit (stops duplicate changelog lines with merge commits). `conventional`: the title must parse (for squash repos). Release PRs (`release: …`, `chore(main): release …`) and Dependabot's PRs are allowed |
 | `managed-files` | `rk sync --check` passes |
 | `tasks` | The task file is valid and its `[tasks].render` file is in sync ([tasks.md](tasks.md)). Passes with "no task file" when the repo has none |
 
@@ -36,7 +36,7 @@ its own `repo_kit/` folder and pass its own checks. `tests/unit/test_workflows.p
 | Job | Checks out | Runs |
 |---|---|---|
 | `commits` | The PR head, with every branch | `rk check commits origin/<base>..<head>`, where `<base>` is the PR's live base (`dev`, or the parent of a chained PR) |
-| `pr-title` | The merge ref, for `[checks].pr_title` | `rk check pr-title "<title>"`. The title reaches the step through `env`, never inline |
+| `pr-title` | The merge ref, for `[checks].pr_title` | `rk check pr-title "<title>" --author "<login>"`. The title and the PR author's login reach the step through `env`, never inline |
 | `managed-files` | The merge ref: what lands if the PR merges | `rk sync --check` |
 | `tasks` | The merge ref | `rk tasks check --offline`, then `rk tasks render --check`. A `shipped` warning doesn't fail it |
 
@@ -47,8 +47,11 @@ its own `repo_kit/` folder and pass its own checks. `tests/unit/test_workflows.p
 
 On a failure, the job summary says how to fix it.
 
-The rules are implemented once in `repo_kit/checks.py` and unit-tested, so the optional local `commit-msg` hook
-(installed by `rk install --hooks`, running `rk check commit-msg`) and CI use the same code.
+The rules are implemented once and unit-tested, so the optional local hooks ([below](#the-hooks)) and CI use the
+same code:
+
+- `commit-msg` and `commits` use `repo_kit/checks.py`.
+- `pre-commit` and `tasks` use the task file's render in `repo_kit/tasks.py`.
 
 ### The rules
 
@@ -58,6 +61,10 @@ The rules are implemented once in `repo_kit/checks.py` and unit-tested, so the o
   `[checks].commit_header_max` characters. Git's own `Revert "…"` subject isn't conventional: write `revert: …`.
 - **PR titles:** `not-conventional` is matched case-insensitively, so `Feat: x` is refused too. `release: …` and
   `chore(main): release …` pass under either rule.
+- **Dependabot:** a PR whose author is `dependabot[bot]` passes either rule. Dependabot copies its
+  `commit-message.prefix` into the title, and its commit already passes `commits`. The author comes from the event,
+  never from the title, and a `[bot]` login belongs to an App, so no person can claim it. Keep the prefix to a type
+  the changelog hides, such as `ci` or `chore(deps)`. A visible type such as `fix(deps)` lists the change twice.
 - **Messages:** the hook reads the first line Git will keep. Comment lines and everything below the `commit -v`
   scissors line are ignored. During a merge it passes, as CI skips merge commits.
 
@@ -66,16 +73,31 @@ The rules are implemented once in `repo_kit/checks.py` and unit-tested, so the o
 | Command | Does | Exit code |
 |---|---|---|
 | `rk check commits <range>` | Checks every non-merge commit in the range (`git log --no-merges`), and prints each problem with its short SHA | 1 if any commit fails |
-| `rk check commit-msg <file>` | Checks one message file. Run by the hook | 1 to stop the commit |
-| `rk check pr-title <title>` | Checks a title against `[checks].pr_title` | 1 if it breaks the rule |
+| `rk check commit-msg <file>` | Checks one message file. Run by the `commit-msg` hook | 1 to stop the commit |
+| `rk check pre-commit` | Checks the staged task file against the staged `[tasks].render` file. Run by the `pre-commit` hook | 1 to stop the commit |
+| `rk check pr-title <title> [--author <login>]` | Checks a title against `[checks].pr_title`. With `--author dependabot[bot]` any title passes | 1 if it breaks the rule |
 
-### The `commit-msg` hook
+### The hooks
 
-`rk install --hooks` writes it where `git rev-parse --git-path hooks/commit-msg` points, so `core.hooksPath` and
-every worktree of the clone are covered. It runs `rk check commit-msg`, and skips the check with a warning if `rk`
-isn't on `PATH`. If the hook is already there and unchanged, nothing is written. If it's an older rk hook, it's backed up to
-`.git/repo-kit/backup/` and replaced. Another tool's hook is never replaced: install stops before writing anything,
-and says how to add the check to that hook by hand.
+`rk install --hooks` writes two hooks:
+
+- **`commit-msg`** runs `rk check commit-msg`.
+- **`pre-commit`** runs `rk check pre-commit`.
+
+The `pre-commit` hook stops a commit that carries the task file without its render, or a hand-edited render file
+([tasks.md](tasks.md#rendering)). It compares the **staged** versions, so a render left unstaged still
+counts as out of sync. It checks only when one of the two files is staged, and does nothing without a `[tasks]`
+table. It reads the index only: it never writes or stages a file.
+
+Each hook is written where `git rev-parse --git-path hooks/<name>` points, so `core.hooksPath` and every worktree of
+the clone are covered. Each skips its check with a warning if `rk` isn't on `PATH`.
+
+- **Already there and unchanged:** nothing is written.
+- **An older rk hook:** it's backed up to `.git/repo-kit/backup/` and replaced.
+- **Another tool's hook:** it's never replaced. Install stops before writing any hook, and says which line to add to
+  that hook by hand.
+
+Re-running `rk install --hooks` adds a hook that an older rk didn't write.
 
 ### Check names and rulesets stay in step
 

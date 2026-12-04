@@ -90,7 +90,7 @@ uv pip install -e ".[dev]"
 | `rk sync [--check]` | Render managed files and blocks; check drift. An existing file is taken over only if it matches |
 | `rk github diff \| apply` | Compare or apply rulesets and repo settings |
 | `rk branches prune [--apply]` | List, or delete, branches whose PR is merged (or, on origin, closed) |
-| `rk check commits \| commit-msg \| pr-title` | The commit and title rules `pr-checks` runs |
+| `rk check commits \| commit-msg \| pre-commit \| pr-title` | The commit, title and task-render rules, as `pr-checks` and the local hooks run them |
 | `rk secrets init / set-app / add-recipient / rotate / recipients / remove-recipient / show` | Keep both Apps' credentials in one sops + age encrypted file |
 | `rk configure` | Enrol a repo for `gth-pr-bot` and `gth-release-bot`: labels, Client ID variables, and each key in an environment only one branch may use |
 | `rk install / bootstrap` | Adopt a repo |
@@ -115,6 +115,7 @@ uv pip install -e ".[dev]"
 | [docs/containers.md](docs/containers.md) | 🐳 Running rk in a container: paths, config, gh auth and the lock |
 | [docs/rulesets.md](docs/rulesets.md) | 🔒 Rulesets, repo settings and branch pruning |
 | [docs/adoption.md](docs/adoption.md) | 📦 Install, upgrade, versioning and per-repo changes |
+| [docs/starters.md](docs/starters.md) | 🌱 Repo starters (`python-lib`, `python-service`) that new repos begin from |
 | [docs/testing.md](docs/testing.md) | 🧪 Unit tests, Git and file sync scenarios, pilot checks |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | 🩺 What to do when `rk` refuses or reports drift |
 
