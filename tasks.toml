@@ -118,13 +118,13 @@ acceptance = [
 
 [[tasks]]
 id = "release-upkeep"
-title = "Release: repo starters, task staleness, Dependabot and render hook"
+title = "Release: starters, task staleness, Dependabot, render hook, release_due"
 type = "chore"
 phase = "upkeep"
 owner = "you"
 priority = 1
 size = "s"
-depends_on = ["dependabot-prs", "tasks-render-hook"]
+depends_on = ["dependabot-prs", "tasks-render-hook", "release-due-warning"]
 acceptance = [
   "The release PR is merged and tagged",
   "mission-control's follow-up is unblocked: rk upgrade, and its CLAUDE.md points at docs/tasks.md#lifecycle",
@@ -137,6 +137,7 @@ type = "feat"
 phase = "upkeep"
 owner = "lead"
 priority = 2
+status = "done"
 size = "m"
 summary = """
 Makes the release cadence deterministic: the lead adds a release task when this fires, instead of judging it.
