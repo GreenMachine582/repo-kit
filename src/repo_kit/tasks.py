@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from repo_kit import files, git, lock, output
-from repo_kit.checks import TYPES
+from repo_kit.checks import TYPES, parse_header
 from repo_kit.config import (
     TasksConfig,
     has_repo_config_table,
@@ -740,6 +740,52 @@ def latest_tag(root: Path) -> str | None:
     return proc.stdout.strip() or None
 
 
+# The commit types that make a release worth cutting: what release-please lists for users.
+RELEASE_TYPES = ("feat", "fix")
+
+
+def feat_fix_since(root: Path, tag: str | None) -> int:
+    """How many non-merge feat and fix commits HEAD has past `tag`; all of history when None."""
+    subjects = git.log_subjects(root, f"{tag}..HEAD" if tag else "HEAD")
+    return sum(
+        1
+        for _, subject in subjects
+        if (header := parse_header(subject)) and header.type in RELEASE_TYPES
+    )
+
+
+def planned_release(file: TaskFile) -> bool:
+    """Whether a release task is already planned: an open chore for `you` that `depends_on` the
+    tasks it ships (docs/tasks.md#lifecycle). A `blocked` task can't have `depends_on`."""
+    return any(
+        t.status == "open" and t.type == "chore" and t.owner == "you" and t.depends_on
+        for t in file.tasks
+    )
+
+
+def release_due_warning(count: int, every: int, planned: bool, tag: str | None) -> Warn | None:
+    """`release_due` once `count` feat/fix commits reach `every`, unless it's off (0) or a release
+    task is already planned."""
+    if every <= 0 or planned or count < every:
+        return None
+    since = tag or "the first commit"
+    return Warn(
+        "release_due",
+        f"{count} feat/fix commits since {since} (release_every = {every}): add a release task "
+        "(docs/tasks.md#lifecycle)",
+    )
+
+
+def release_warnings(loaded: Loaded, file: TaskFile) -> list[Warn]:
+    """`release_due` for the repo. Asks git nothing when it's off or a release is planned."""
+    every = loaded.config.release_every
+    if every <= 0 or planned_release(file):
+        return []
+    tag = latest_tag(loaded.root)
+    warn = release_due_warning(feat_fix_since(loaded.root, tag), every, False, tag)
+    return [warn] if warn else []
+
+
 def _released(root: Path, sha: str, tag: str) -> bool:
     if sha == _ZERO_SHA:
         return False
@@ -1213,7 +1259,8 @@ def check(cwd: Path, offline: bool = False) -> Outcome:
     if not loaded.present:
         return _no_file(loaded, {"tasks": 0, "phases": 0})
     snap, file = _snap(loaded, offline)
-    warnings = _warnings(loaded, _derived_warnings(loaded, snap))
+    derived = [*_derived_warnings(loaded, snap), *release_warnings(loaded, file)]
+    warnings = _warnings(loaded, derived)
     result = {
         **_base_result(loaded),
         "tasks": len(file.tasks),

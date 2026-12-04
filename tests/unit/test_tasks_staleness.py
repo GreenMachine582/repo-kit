@@ -9,6 +9,8 @@ from repo_kit.tasks import (
     Snapshot,
     parse_blame,
     parse_text,
+    planned_release,
+    release_due_warning,
     stale_warnings,
     status_commits,
     task_blocks,
@@ -136,3 +138,68 @@ def test_prune_after_release_only_when_released():
     warns = stale_warnings(s, TasksConfig(), TODAY, lambda task_id: task_id == "bravo")
     assert [(w.code, w.task) for w in warns] == [("prune_after_release", "bravo")]
     assert stale_warnings(s, TasksConfig(), TODAY, lambda _: False) == []
+
+
+@pytest.mark.parametrize(
+    ("count", "every", "planned", "due"),
+    [
+        (5, 5, False, True),
+        (7, 5, False, True),
+        (4, 5, False, False),
+        (9, 0, False, False),
+        (9, 5, True, False),
+    ],
+)
+def test_release_due_fires_at_the_threshold_unless_off_or_planned(count, every, planned, due):
+    warn = release_due_warning(count, every, planned, "v1.0.0")
+    assert (warn is not None) == due
+    if warn:
+        assert warn.code == "release_due" and warn.task is None
+        assert warn.message.startswith(f"{count} feat/fix commits since v1.0.0 (release_every = 5)")
+        assert "add a release task" in warn.message
+
+
+def test_release_due_with_no_tag_counts_from_the_first_commit():
+    warn = release_due_warning(5, 5, False, None)
+    assert warn is not None and "since the first commit" in warn.message
+
+
+RELEASE = """\
+schema = 1
+
+[[tasks]]
+id = "work"
+title = "Work"
+type = "feat"
+status = "done"
+
+[[tasks]]
+id = "ship"
+title = "Release"
+type = "chore"
+owner = "you"
+depends_on = ["work"]
+"""
+
+
+@pytest.mark.parametrize(
+    ("edit", "planned"),
+    [
+        (lambda t: t, True),
+        (
+            lambda t: t.replace('owner = "you"', 'owner = "lead"\nacceptance = ["x"]'),
+            False,
+        ),
+        (lambda t: t.replace('depends_on = ["work"]\n', ""), False),
+        (
+            lambda t: t.replace('depends_on = ["work"]', 'depends_on = ["work"]\nstatus = "done"'),
+            False,
+        ),
+        (lambda t: t.replace('type = "chore"', 'type = "feat"\nacceptance = ["x"]'), False),
+    ],
+    ids=["release task", "lead's", "no depends_on", "done", "not a chore"],
+)
+def test_planned_release_is_the_release_task_shape(edit, planned):
+    result = parse_text(edit(RELEASE), "tasks.toml")
+    assert result.file is not None, result.errors
+    assert planned_release(result.file) == planned

@@ -125,6 +125,17 @@ ships. Between releases the rendered view already holds open work only.
 closes, and `depends_on` the tasks it ships. `rk tasks next` never hands it to a lead, and it becomes `ready` exactly
 when its batch is done, so `rk tasks list --owner you --ready` shows when to cut it.
 
+**When to add one** isn't a judgement call. `rk tasks check` warns `release_due` once the `feat` and `fix` commits
+since the latest tag reach `[tasks].release_every` (default 5, `0` turns it off).
+
+- It counts non-merge commits from `HEAD` back to the tag (`git describe --tags`), or from the first commit if there's
+  no tag. It reads each type with the same parser as `rk check commits`.
+- When it fires, the lead adds a release task: a `chore` for `you`, in the current phase, whose `depends_on` lists the
+  tasks it will ship.
+- While such a task is open, the warning stays quiet, so it fires once a cycle.
+- Like the other warnings, it never fails `rk tasks check` or CI. In CI's shallow checkout there's no tag to count
+  from, so it stays quiet there.
+
 ## Staleness
 
 Dates aren't stored in the task file: rk reads them from git on every run, so they can't drift or be forgotten.
@@ -256,5 +267,6 @@ Codes are stable and listed in [api.md](api.md#error-codes).
 | `task_not_ready` | `rk wt start --task` for a task that isn't `ready` |
 
 Warnings (never fail a command): `shipped_not_marked`, `path_missing`, `depends_on_dropped`, and from git
-([Staleness](#staleness)) `stale_task`, `idle_claim` and `prune_after_release`. In `--json` they are in
+([Staleness](#staleness)) `stale_task`, `idle_claim` and `prune_after_release`, and `release_due` from
+`rk tasks check` ([Lifecycle](#lifecycle)). In `--json` they are in
 `result.warnings`, as `code` and `message`.

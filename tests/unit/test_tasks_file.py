@@ -343,6 +343,8 @@ def test_tasks_table_defaults_and_values():
     assert (config.tasks.stale_days, config.tasks.idle_claim_days) == (90, 14)
     config = _config("[tasks]\nstale_days = 0\nidle_claim_days = 30\n")
     assert (config.tasks.stale_days, config.tasks.idle_claim_days) == (0, 30)
+    assert _config("").tasks.release_every == 5
+    assert _config("[tasks]\nrelease_every = 0\n").tasks.release_every == 0
 
 
 @pytest.mark.parametrize(
@@ -363,6 +365,9 @@ def test_tasks_table_defaults_and_values():
         "[tasks]\nidle_claim_days = -5\n",
         '[tasks]\nstale_days = "90"\n',
         "[tasks]\nstale_days = true\n",
+        "[tasks]\nrelease_every = -1\n",
+        '[tasks]\nrelease_every = "5"\n',
+        "[tasks]\nrelease_every = true\n",
     ],
 )
 def test_tasks_table_errors(text):
