@@ -83,6 +83,7 @@ type = "ci"
 phase = "upkeep"
 owner = "lead"
 priority = 1
+status = "done"
 size = "s"
 issue = 91
 summary = """
@@ -103,6 +104,7 @@ type = "feat"
 phase = "upkeep"
 owner = "lead"
 priority = 1
+status = "done"
 size = "s"
 summary = """
 CI already fails `pr-checks / tasks` when the render file drifts. This catches it at commit time, through the hooks

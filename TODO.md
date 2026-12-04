@@ -16,8 +16,6 @@ so `rk tasks next` reaches it exactly when they're done (docs/tasks.md#lifecycle
 
 Done when Dependabot PRs pass on their own, the task file can't be committed out of sync, and a release has shipped.
 
-- [ ] **(lead)** Dependabot PRs pass pr-title and skip CI they don't need #91
-- [ ] **(lead)** A local hook refuses committing tasks.toml with TODO.md out of sync
 - [ ] **(you)** Release: repo starters, task staleness, Dependabot and render hook
 - [ ] **(lead)** release_due: warn when enough has merged since the last tag
 
