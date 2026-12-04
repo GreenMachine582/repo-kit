@@ -16,8 +16,7 @@ so `rk tasks next` reaches it exactly when they're done (docs/tasks.md#lifecycle
 
 Done when Dependabot PRs pass on their own, the task file can't be committed out of sync, and a release has shipped.
 
-- [ ] **(you)** Release: repo starters, task staleness, Dependabot and render hook
-- [ ] **(lead)** release_due: warn when enough has merged since the last tag
+- [ ] **(you)** Release: starters, task staleness, Dependabot, render hook, release_due
 
 ## Phase 2, pilot on photo-ledger (`main` only → `dev-main`, pinned to 0.4.0)
 
