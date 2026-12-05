@@ -57,7 +57,7 @@ rk wt start feat/my-change         # a branch in its own worktree, with its own 
 ```
 
 In Claude Code, `rk install` adds the plugin marketplace to the repo's `.claude/settings.json`. The plugin holds only
-the skills `worktree-start`, `worktree-sync` and `worktree-done`: they call the `rk` on your `PATH`, so there is one
+the skills `worktree-start`, `worktree-sync`, `worktree-done`, `next-task` and `open-pr`: they call the `rk` on your `PATH`, so there is one
 copy of the engine per machine, at the version you installed.
 
 ### Developing repo-kit

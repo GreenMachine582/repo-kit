@@ -45,6 +45,11 @@ setup = ["uv venv", "uv pip install -e .[dev]"]
 check = "./scripts/check.sh"
 env_dirs = [".venv"]
 
+[plugin]
+read = ["CLAUDE.md", "docs/architecture.md"]
+audit = ["No source writes outside executor.py"]
+owner = "you"
+
 [extras]
 use_local_gth = true
 gth_packages = ["greentechhub-core", "greentechhub-fastapi"]
@@ -266,3 +271,32 @@ def test_fleet_keys_must_be_github_slugs(slug):
 def test_fleet_paths_must_be_strings():
     with pytest.raises(ConfigError, match="must be a path string"):
         parse_user_config({"fleet": {"repos": {"o/r": 1}}}, SRC)
+
+
+def test_plugin_table_defaults_and_values():
+    assert parse_repo_config({}, SRC).plugin.read == ("CLAUDE.md",)
+    assert parse_repo_config({}, SRC).plugin.owner == "lead"
+    plugin = parse_repo_config(
+        {"plugin": {"read": ["a.md"], "audit": ["No x"], "owner": "any"}}, SRC
+    ).plugin
+    assert (plugin.read, plugin.audit, plugin.owner) == (("a.md",), ("No x",), "any")
+
+
+def test_plugin_unknown_key_is_an_error():
+    with pytest.raises(ConfigError, match="unknown key `plugin.nope`"):
+        parse_repo_config({"plugin": {"nope": 1}}, SRC)
+
+
+@pytest.mark.parametrize("entry", ["../x", "/abs", "*.md", ".git", ""])
+def test_plugin_read_must_be_plain_relative(entry):
+    with pytest.raises(ConfigError, match="plugin.read"):
+        parse_repo_config({"plugin": {"read": [entry]}}, SRC)
+
+
+def test_plugin_owner_and_audit_are_checked():
+    with pytest.raises(ConfigError, match="plugin.owner"):
+        parse_repo_config({"plugin": {"owner": "me"}}, SRC)
+    with pytest.raises(ConfigError, match="plugin.audit"):
+        parse_repo_config({"plugin": {"audit": [" "]}}, SRC)
+    with pytest.raises(ConfigError, match="must be"):
+        parse_repo_config({"plugin": {"audit": "x"}}, SRC)

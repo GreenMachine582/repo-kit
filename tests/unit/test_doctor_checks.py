@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import date
 from pathlib import Path
 
@@ -257,3 +258,52 @@ def test_commit_signing_ok_with_a_key_file_or_literal_key(monkeypatch, tmp_path,
         monkeypatch, {"commit.gpgsign": "true", "gpg.format": "ssh", "user.signingkey": key}
     )
     assert doctor.check_commit_signing(tmp_path, RepoConfig()).status is Status.OK
+
+
+def _enable_plugin(repo: Path) -> None:
+    settings = repo / ".claude" / "settings.json"
+    settings.parent.mkdir(parents=True)
+    settings.write_text(
+        json.dumps(
+            {
+                "extraKnownMarketplaces": {
+                    "repo-kit": {"source": {"source": "github", "repo": "GreenMachine582/repo-kit"}}
+                },
+                "enabledPlugins": {"repo-kit@repo-kit": True},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+def _installed(home: Path, text: str) -> None:
+    path = home / ".claude" / "plugins" / "installed_plugins.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def test_check_plugin_installed(tmp_path):
+    repo, home = tmp_path / "repo", tmp_path / "home"
+    _enable_plugin(repo)
+    _installed(home, '{"version": 2, "plugins": {"repo-kit@repo-kit": [{"scope": "user"}]}}')
+    assert doctor.check_plugin(repo, home).status is Status.OK
+
+
+def test_check_plugin_not_installed_warns(tmp_path):
+    repo, home = tmp_path / "repo", tmp_path / "home"
+    _enable_plugin(repo)
+    _installed(home, '{"version": 2, "plugins": {"other@x": []}}')
+    check = doctor.check_plugin(repo, home)
+    assert check.status is Status.WARN
+    assert "claude plugin install repo-kit@repo-kit" in check.detail
+    assert (home / ".claude" / "plugins" / "installed_plugins.json").read_text(
+        encoding="utf-8"
+    ) == '{"version": 2, "plugins": {"other@x": []}}'
+
+
+def test_check_plugin_no_installed_file_is_not_an_error(tmp_path):
+    repo, home = tmp_path / "repo", tmp_path / "home"
+    _enable_plugin(repo)
+    check = doctor.check_plugin(repo, home)
+    assert check.status is not Status.FAIL
+    assert not (home / ".claude").exists()
