@@ -22,6 +22,7 @@ exit-code contract. Nothing needs scraping from text.
 | `rk tasks show <id> --json` | [tasks-show.json](../src/repo_kit/schemas/tasks-show.json) |
 | `rk tasks next --json` | [tasks-next.json](../src/repo_kit/schemas/tasks-next.json) |
 | `rk tasks render [--check] --json` | [tasks-render.json](../src/repo_kit/schemas/tasks-render.json) |
+| `rk fleet doctor\|sync --check\|upgrade [--apply] --json` | [fleet-run.json](../src/repo_kit/schemas/fleet-run.json) |
 | `rk doctor --json` | [doctor.json](../src/repo_kit/schemas/doctor.json) |
 | `rk status --json` | [status.json](../src/repo_kit/schemas/status.json) |
 | `rk sync --check --json` | [sync-check.json](../src/repo_kit/schemas/sync-check.json) |
@@ -46,10 +47,10 @@ with errors makes every `rk tasks` command exit 1 with `ok` false, and its `resu
 warnings. A bad argument (`unknown_task`, or an unknown `--phase`) exits 1 with `result` null. See
 [tasks.md](tasks.md).
 
-The check commands (`doctor`, `sync --check`, `github diff`, `check *`) and `branches prune` put what they found in
+The check commands (`doctor`, `sync --check`, `github diff`, `check *`), `branches prune` and `fleet doctor|sync|upgrade` put what they found in
 `result` and exit 1 with `ok` false when it is a failure, with one entry in `errors` per finding: the `result` is
 still there, so a caller can read the details. `sync --json` needs `--check`, and `github apply` has no `--json`: it
-asks first. `rk fleet doctor|sync|upgrade --json` come next (see [TODO.md](../TODO.md)).
+asks first.
 
 ## The envelope
 
@@ -134,6 +135,7 @@ The same codes apply without `--json`, where the message goes to stderr.
 | `prune_failed` | `branches prune --apply`, when a deletion was refused | |
 | `bad_commit_header` | `check commits`, `check commit-msg` | |
 | `bad_pr_title` | `check pr-title` | |
+| `repo_failed` | `fleet doctor`, `fleet sync`, `fleet upgrade`: one per repo whose row is FAIL | |
 | `repo_unusable` | `fleet list` (one per repo that isn't its checkout) | |
 | `git_missing`, `gh_missing`, `bash_missing`, `fetch_failed`, `remote_unreachable` | any (exit 3) | |
 | `refused` | a refusal that has no code of its own yet | |
