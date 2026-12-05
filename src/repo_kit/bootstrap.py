@@ -300,7 +300,7 @@ def plan_seeded_todo(
     try:
         return tasks.plan_render_text(parsed.file, rel, path, raw)
     except RkError as exc:
-        say(f"Left {rel} as it is: {exc}")
+        say(f"Left {rel} as it is, and `rk tasks check` fails until it has the block. {exc}")
         return None
 
 

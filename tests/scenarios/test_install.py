@@ -363,3 +363,38 @@ def test_an_existing_tasks_toml_is_kept_and_a_second_install_changes_nothing(clo
     assert read(work, "tasks.toml") == "schema = 1\n"
     assert not (work / "TODO.md").exists()
     assert not any("TODO.md" in line for line in changed)
+
+
+def test_a_todo_without_markers_is_left_and_the_check_says_what_to_add(
+    clone, github, capfd, monkeypatch
+):
+    work = clone("work")
+    (work / "TODO.md").write_text("# My todo\n\n- thing\n", encoding="utf-8")
+
+    changed, said, _asked = install(work, github)
+
+    assert read(work, "TODO.md") == "# My todo\n\n- thing\n"
+    assert not any("TODO.md" in line for line in changed)
+    start, end = "<!-- >>> repo-kit: tasks -->", "<!-- <<< repo-kit: tasks -->"
+    for text in (said,):
+        assert start in text and end in text and "rk tasks render" in text
+    monkeypatch.chdir(work)
+    capfd.readouterr()
+    assert main(["tasks", "check", "--offline"]) == 1
+    out = capfd.readouterr()
+    assert start in out.err + out.out and "rk tasks render" in out.err + out.out
+    # Adding the two lines as told, then rendering, settles it.
+    (work / "TODO.md").write_text(f"# My todo\n\n{start}\n{end}\n", encoding="utf-8")
+    assert main(["tasks", "render"]) == 0
+    assert main(["tasks", "check", "--offline"]) == 0
+
+
+def test_no_todo_at_all_gets_one_with_the_block_and_the_check_passes(clone, github, monkeypatch):
+    work = clone("work")
+    assert not (work / "TODO.md").exists()
+
+    changed, _said, _asked = install(work, github)
+
+    assert "created TODO.md (tasks block)" in changed
+    monkeypatch.chdir(work)
+    assert main(["tasks", "check", "--offline"]) == 0
