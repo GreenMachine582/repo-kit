@@ -9,7 +9,14 @@ requires-python = ">=3.12"
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["jsonschema>=4.21", "mypy>=1.11", "pytest>=8", "pytest-xdist>=3.6", "ruff>=0.6"]
+dev = [
+  "jsonschema>=4.21",
+  "mypy>=1.11",
+  "pytest>=8",
+  "pytest-cov>=5",
+  "pytest-xdist>=3.6",
+  "ruff>=0.6",
+]
 
 [project.scripts]
 rk = "repo_kit.cli:main"
@@ -55,3 +62,14 @@ testpaths = ["tests"]
 # Scenario tests mostly wait on git processes, so spread them over every core (pytest-xdist).
 # Pass `-n0` to run in one process when debugging.
 addopts = "-n auto"
+
+# Coverage runs in CI (`pytest --cov`), not by default: it slows the local loop. pytest-cov follows xdist's
+# workers. The floor sits just under the total at the time (94.5%): raise it when the total rises, and
+# never lower it to merge a PR.
+[tool.coverage.run]
+source = ["repo_kit"]
+
+[tool.coverage.report]
+fail_under = 93
+show_missing = true
+skip_covered = true
