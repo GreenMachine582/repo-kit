@@ -10,7 +10,8 @@ from harness import git, push_branch, remote_sha
 
 import repo_kit
 from repo_kit import bootstrap
-from repo_kit.config import ProjectConfig, RepoConfig, UserConfig, load_repo_config
+from repo_kit.cli import main
+from repo_kit.config import ProjectConfig, RepoConfig, TasksConfig, UserConfig, load_repo_config
 from repo_kit.credentials import PR_BOT, RELEASE_BOT, key_fingerprint
 from repo_kit.errors import RkError
 from repo_kit.files import LOCK_NAME, SyncError, collect_templates, templates_root
@@ -65,10 +66,16 @@ def test_a_fresh_install_writes_the_config_the_files_and_the_lock(clone, github)
 
     changed, _said, asked = install(work, github)
 
-    assert load_repo_config(work) == RepoConfig(
-        version="1.4.0", project=ProjectConfig(name="demo", release_type="simple")
+    config = load_repo_config(work)
+    wanted = RepoConfig(
+        version="1.4.0",
+        project=ProjectConfig(name="demo", release_type="simple"),
+        tasks=TasksConfig(render="TODO.md"),
     )
-    expected = {t.path for t in collect_templates(templates_root(), RepoConfig())}
+    object.__setattr__(wanted, "tasks_set", True)
+    assert config == wanted
+    expected = {t.path for t in collect_templates(templates_root(), config)}
+    assert "tasks.toml" in expected
     assert ".repo-kit.toml" in expected
     assert set(json.loads(read(work, LOCK_NAME))["files"]) == expected
     assert all((work / path).is_file() for path in expected)
@@ -329,3 +336,30 @@ def test_bootstrap_that_cant_decrypt_writes_nothing(clone, github, only_main, tm
     assert untouched(work)
     assert remote_sha(work, "dev") is None
     assert setup.writes == []
+
+
+def test_a_fresh_install_seeds_tasks_toml_and_the_todo_block(clone, github, capfd, monkeypatch):
+    work = clone("work")
+
+    changed, _said, _asked = install(work, github)
+
+    text = read(work, "tasks.toml")
+    assert "docs/tasks.md#lifecycle" in text
+    assert "created TODO.md (tasks block)" in changed
+    assert "<!-- >>> repo-kit: tasks -->" in read(work, "TODO.md")
+    assert "Replace this seeded task" in read(work, "TODO.md")
+    entry = json.loads(read(work, LOCK_NAME))["files"]["tasks.toml"]
+    assert entry["mode"] == "seeded"
+    monkeypatch.chdir(work)
+    assert main(["tasks", "check", "--offline"]) == 0
+
+
+def test_an_existing_tasks_toml_is_kept_and_a_second_install_changes_nothing(clone, github):
+    work = clone("work")
+    (work / "tasks.toml").write_text("schema = 1\n", encoding="utf-8")
+
+    changed, _said, _asked = install(work, github)
+
+    assert read(work, "tasks.toml") == "schema = 1\n"
+    assert not (work / "TODO.md").exists()
+    assert not any("TODO.md" in line for line in changed)

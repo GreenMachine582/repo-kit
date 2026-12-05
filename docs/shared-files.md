@@ -9,6 +9,7 @@ into the repo, and records each one in **`.repo-kit.lock`** (committed).
 templates/common/                 every repo: callers, .gitignore block
 templates/profiles/dev-main/      dev + main, back-merge, the CONTRIBUTING blocks
 templates/extras/use-local-gth/   opt-in per repo (Future: no templates yet)
+templates/extras/tasks/           repos whose .repo-kit.toml has a [tasks] table: the seeded tasks.toml
 ```
 
 ## Layers and manifests

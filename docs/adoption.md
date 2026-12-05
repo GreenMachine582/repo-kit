@@ -26,11 +26,16 @@ list is what to review and commit.
 1. **Config.** An existing `.repo-kit.toml` is used as it is. Otherwise the first one is built: `version` is the
    running rk's version, `[project].name` is the repo name, and `release_type` is `python` with a `pyproject.toml`,
    `node` with a `package.json`, else `simple`. An unreleased rk (`0.0.0`) has no release to pin, so it refuses to
-   seed: install a release, or write `.repo-kit.toml` with a `version` first.
+   seed: install a release, or write `.repo-kit.toml` with a `version` first. The seeded file also has
+   `[tasks] render = "TODO.md"`, which brings in the tasks layer below.
 2. **Checks, before any write.** The sync is planned (a refused file stops here, with its diff),
    `.claude/settings.json` is read, and `origin` is fetched to see which branches exist.
 3. **Files.** The sync writes the shared files, `.repo-kit.toml` among them, and the lock
-   ([shared-files.md](shared-files.md)).
+   ([shared-files.md](shared-files.md)). A repo whose `.repo-kit.toml` has a `[tasks]` table (every freshly seeded
+   one does) also gets `tasks.toml`, seeded: created when missing, never touched again. Its header states the
+   [task lifecycle](tasks.md#lifecycle), and it holds one placeholder task to replace. When install creates it,
+   the open tasks are rendered into the `tasks` block of `TODO.md` (created if absent). A `TODO.md` with no block
+   markers is left as it is, with a note to add them and run `rk tasks render`. `rk tasks check` passes on the result.
 4. **Plugin.** `.claude/settings.json` gains the `repo-kit` marketplace and plugin, only where missing: other keys,
    a marketplace source the repo chose and a plugin it turned off are kept.
 5. **Base branch.** If `origin` has `main` but no `dev`, `dev` is created from `main` with a plain push. Making it
