@@ -49,7 +49,7 @@ GreenMachine582/greentechhub-ui      WARN  14 check(s); WARN: plugin
 Statuses are `OK`, `WARN`, `FAIL`, `SKIP`, plus `PLAN` (an upgrade `--apply` would open a PR for) and `PR` (an
 upgrade PR is open).
 
-- **`doctor`** runs `rk doctor --json` and reads only `ok` and each check's `name` and `status`, so keys added to the
+- **`doctor`** runs `rk doctor --json` and reads only each check's `name` and `status` (in the envelope's `result.checks`), so keys added to the
   document later don't matter. The row is the worst status, with the names of failing and warning checks.
 - **`sync --check`** plans the sync without writing. A pin that trails this rk fails like any drift: it is what
   `upgrade` fixes.

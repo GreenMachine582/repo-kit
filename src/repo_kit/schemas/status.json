@@ -1,0 +1,173 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "rk/1/status",
+  "title": "result of rk status",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "repo",
+    "pin",
+    "worktrees",
+    "worktrees_note",
+    "doctor"
+  ],
+  "properties": {
+    "repo": {
+      "type": "string"
+    },
+    "pin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "rk",
+        "matches"
+      ],
+      "properties": {
+        "version": {
+          "type": "string"
+        },
+        "rk": {
+          "type": "string"
+        },
+        "matches": {
+          "type": "boolean"
+        }
+      }
+    },
+    "worktrees": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "branch",
+          "path",
+          "pr",
+          "pr_known",
+          "uncommitted",
+          "unpushed"
+        ],
+        "properties": {
+          "branch": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "pr_known": {
+            "type": "boolean"
+          },
+          "uncommitted": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "unpushed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "pr": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "required": [
+              "number",
+              "state"
+            ],
+            "properties": {
+              "number": {
+                "type": "integer"
+              },
+              "state": {
+                "enum": [
+                  "open",
+                  "draft",
+                  "merged",
+                  "closed"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "worktrees_note": {
+      "type": "string"
+    },
+    "doctor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "counts",
+        "problems"
+      ],
+      "properties": {
+        "counts": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "OK",
+            "WARN",
+            "FAIL",
+            "SKIP"
+          ],
+          "properties": {
+            "OK": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "WARN": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "FAIL": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "SKIP": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "problems": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "name",
+              "status",
+              "detail"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "OK",
+                  "WARN",
+                  "FAIL",
+                  "SKIP"
+                ]
+              },
+              "detail": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -2,10 +2,13 @@
 Reads only."""
 
 import json
+from pathlib import Path
 
 import pytest
 from harness import git
+from jsonschema import Draft202012Validator
 
+import repo_kit
 from repo_kit import status
 from repo_kit.cli import main
 from repo_kit.doctor import Check, Status
@@ -35,7 +38,7 @@ def test_worktrees_match_wt_list_and_the_pr_store(local, make_ctx, github):
     report = status.build(ctx, [Check(Status.OK, "tools", id="tools")])
 
     assert list(report.worktrees) == worktree_statuses(ctx)[0]
-    doc = json.loads(status.to_json(report))
+    doc = status.result(report)
     prs = {w["branch"]: w["pr"] for w in doc["worktrees"]}
     assert prs == {
         "feat/open": {"number": 1, "state": "open"},
@@ -44,7 +47,6 @@ def test_worktrees_match_wt_list_and_the_pr_store(local, make_ctx, github):
     }
     assert all(w["pr_known"] for w in doc["worktrees"])
     assert doc["repo"] == "local/origin"
-    assert doc["ok"] is True
 
 
 def test_a_failing_check_is_named_and_makes_it_not_ok(local, make_ctx):
@@ -80,8 +82,13 @@ def test_cli_json_prints_only_the_document(local, make_ctx, user_env, monkeypatc
 
     assert main(["status", "--json"]) == 0
 
-    doc = json.loads(capsys.readouterr().out)
-    assert doc["schema_version"] == 1
+    envelope = json.loads(capsys.readouterr().out)
+    assert envelope["command"] == "status"
+    schemas = Path(repo_kit.__file__).parent / "schemas"
+    for name, instance in (("envelope.json", envelope), ("status.json", envelope["result"])):
+        schema = json.loads((schemas / name).read_text(encoding="utf-8"))
+        Draft202012Validator(schema).validate(instance)
+    doc = envelope["result"]
     assert [w["branch"] for w in doc["worktrees"]] == ["feat/x"]
     assert doc["worktrees_note"].startswith("PRs unknown")  # a local bare origin
     assert doc["doctor"]["counts"]["WARN"] == 1

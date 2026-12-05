@@ -100,64 +100,25 @@ def test_tools_missing_or_old_sops_warns(git_247):
     assert "sops 3.10+" in old.detail
 
 
-def test_to_json_is_one_stable_document():
-    import json
-
+def test_result_is_one_stable_document():
     checks = [
         Check(Status.OK, "a", id="ia"),
         Check(Status.WARN, "b", "x\ny", "ib"),
         Check(Status.SKIP, "c", id="ic"),
     ]
-    doc = json.loads(doctor.to_json(checks))
-    assert doc == {
-        "schema_version": 1,
-        "ok": True,
+    assert doctor.result(checks) == {
         "checks": [
             {"id": "ia", "name": "a", "status": "OK", "detail": ""},
             {"id": "ib", "name": "b", "status": "WARN", "detail": "x\ny"},
             {"id": "ic", "name": "c", "status": "SKIP", "detail": ""},
         ],
     }
-    assert json.loads(doctor.to_json([*checks, Check(Status.FAIL, "d")]))["ok"] is False
+    assert doctor.failures(checks) == []
 
 
-def test_run_doctor_json_says_only_json(monkeypatch, tmp_path):
-    import json
-
-    monkeypatch.setattr(git, "toplevel", lambda cwd: tmp_path)
-    monkeypatch.setattr(git, "remote_url", lambda root: "https://example.com/o/r.git")
-    monkeypatch.setattr(doctor, "user_config_path", lambda: tmp_path / "none.toml")
-    monkeypatch.setattr(doctor, "doctor", lambda *a, **k: [Check(Status.FAIL, "x", "d")])
-    said: list[str] = []
-    assert doctor.run_doctor(tmp_path, as_json=True, say=said.append) == 1
-    assert len(said) == 1
-    assert json.loads(said[0])["ok"] is False
-
-
-def test_error_json_has_no_checks():
-    import json
-
-    doc = json.loads(doctor.error_json("not a git repository"))
-    assert doc == {
-        "schema_version": 1,
-        "ok": False,
-        "error": "not a git repository",
-        "checks": [],
-    }
-
-
-def test_run_doctor_json_reports_an_early_error(monkeypatch, tmp_path):
-    import json
-
-    def boom(cwd):
-        raise RkError("not a git repository")
-
-    monkeypatch.setattr(git, "toplevel", boom)
-    said: list[str] = []
-    assert doctor.run_doctor(tmp_path, as_json=True, say=said.append) == 1
-    assert json.loads(said[0])["error"] == "not a git repository"
-    with pytest.raises(RkError):
-        doctor.run_doctor(tmp_path, say=said.append)
+def test_each_failed_check_is_an_error():
+    found = doctor.failures([Check(Status.FAIL, "d", "why", "id-d"), Check(Status.WARN, "w")])
+    assert [(p.code, p.message) for p in found] == [("doctor_failed", "d (id-d): why")]
 
 
 TODAY = date(2026, 6, 1)
@@ -207,10 +168,12 @@ def test_key_age_skips_without_credentials():
 
 
 def test_fleet_reads_the_key_age_check_from_the_json():
+    import json
+
     from repo_kit import fleet
 
     old = doctor.check_key_age(_creds("2020-01-01", "2026-05-01"), APPS, 365, TODAY)
-    status, detail = fleet.summarise_doctor(doctor.to_json([old]))
+    status, detail = fleet.summarise_doctor(json.dumps({"result": doctor.result([old])}))
     assert status.name == "WARN"
     assert "App key age" in detail
 
