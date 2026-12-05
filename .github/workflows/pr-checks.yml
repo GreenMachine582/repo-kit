@@ -119,6 +119,30 @@ jobs:
             exit 1
           fi
 
+  zizmor:
+    name: zizmor
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      # Only the consumer's own workflows: zizmor needs nothing from repo-kit, and runs offline, so it needs no token.
+      # Findings are fixed in the workflow, or silenced with a `# zizmor: ignore[rule]` comment or `.github/zizmor.yml`.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: repo
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: pip install zizmor==1.32.0
+      - name: The workflows have no security findings
+        working-directory: repo
+        run: |
+          if ! zizmor --offline .github/workflows; then
+            echo "Fix the zizmor findings listed in the log above, or silence one with \`# zizmor: ignore[rule]\`. See repo-kit's docs/troubleshooting.md." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
   tasks:
     name: tasks
     runs-on: ubuntu-latest
