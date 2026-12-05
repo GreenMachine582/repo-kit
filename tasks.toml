@@ -44,16 +44,6 @@ title = "1.0: rk as the agent API, 0.7"
 order = 7
 done_when = "every command MC calls has `--json` on the envelope."
 
-[phases.repo-new]
-title = "Repo creation: `rk new` and adopt"
-order = 8
-summary = """
-Moved from Mission Control (mission-control#18): creating and adopting repos belongs here, next to `rk bootstrap`, so
-MC's factory works through repos that come ready. The starters and their renderer are already here
-([docs/starters.md](docs/starters.md)).
-"""
-done_when = "`rk new` makes a bootstrapped repo from a starter, with a first `tasks.toml`."
-
 [phases.v1-0]
 title = "1.0: rk as the agent API, 1.0"
 order = 10
@@ -120,63 +110,7 @@ owner = "you"
 status = "blocked"
 blocked_reason = "the MC container doesn't exist yet"
 
-[[tasks]]
-id = "containers-install-plugin"
-title = "docs/containers.md: the MC image must install the repo-kit plugin"
-type = "docs"
-phase = "v0-6"
-owner = "lead"
-status = "done"
-paths = ["docs/containers.md"]
-summary = """
-A plugin that is enabled in `.claude/settings.json` but not installed for the user is skipped silently, so an agent in
-the MC container would have no repo-kit skills and no prompt to say why. Found on 2026-11-30 when a session started in a
-worktree had no repo-kit skills until the plugin was installed.
-"""
-acceptance = [
-  "docs/containers.md says the MC image runs `claude plugin install repo-kit@repo-kit`, and why",
-  "It says how to check the plugin is installed, such as `rk doctor`",
-]
-
 # --- 0.7 -------------------------------------------------------------------------------------
-
-[[tasks]]
-id = "plugin-next-task-open-pr"
-title = "Plugin next-task and open-pr skills, with a [plugin] table"
-type = "feat"
-phase = "v0-7"
-owner = "lead"
-status = "done"
-paths = ["plugins/repo-kit"]
-summary = """
-Built on `rk tasks next --json`, `rk wt start --task` and `branch.<name>.rkTask`, which have shipped. They replace
-photo-ledger's own per-repo `.claude/skills/next-task` and `open-pr`.
-"""
-acceptance = [
-  "next-task takes the task from `rk tasks next --json` and starts it with `rk wt start --task`",
-  "open-pr adds `Task: <id>` to the PR body from rkTask, and `Closes #<issue>` when the task has an issue",
-  "A [plugin] table configures the skills",
-  "Each skill states its unattended behaviour",
-]
-
-[[tasks]]
-id = "doctor-plugin-installed"
-title = "doctor warns when the repo-kit plugin is enabled but not installed"
-type = "feat"
-phase = "v0-7"
-owner = "lead"
-status = "done"
-paths = ["src/repo_kit/doctor.py", "docs/troubleshooting.md"]
-summary = """
-doctor's `plugin` check only reads `.claude/settings.json`. A plugin enabled there but not installed for this user is
-skipped silently, which is how a worktree session on 2026-11-30 had no repo-kit skills.
-"""
-acceptance = [
-  "doctor WARNs when the plugin is enabled in .claude/settings.json but missing from ~/.claude/plugins/installed_plugins.json",
-  "That file is only read, never written, and a missing file is not an error",
-  "The WARN prints `claude plugin install repo-kit@repo-kit`",
-  "A unit test covers installed, not installed and no file",
-]
 
 [[tasks]]
 id = "wt-publish-spike"
@@ -212,122 +146,7 @@ acceptance = [
   "No code path forces a push, and the token comes only from GH_TOKEN",
 ]
 
-[[tasks]]
-id = "json-remaining-commands"
-title = "--json on the remaining commands; doctor and status on the envelope"
-type = "feat"
-phase = "v0-7"
-owner = "lead"
-status = "done"
-summary = "`sync --check`, `github diff`, `branches prune`, `check *` and `fleet doctor|sync|upgrade`."
-acceptance = [
-  "Each of those commands takes --json and prints one rk/1 envelope",
-  "doctor and status use the envelope",
-  "Every --json output validates against src/repo_kit/schemas/",
-]
-
-[[tasks]]
-id = "release-0-7"
-title = "Release 0.7: --json, plugin skills, rk new, zizmor, coverage floor"
-type = "chore"
-phase = "v0-7"
-owner = "you"
-priority = 1
-size = "s"
-depends_on = [
-  "doctor-plugin-installed", "containers-install-plugin", "plugin-next-task-open-pr", "json-remaining-commands",
-  "seed-tasks-toml", "rk-new", "starters-ci", "zizmor-in-consumers", "coverage-and-no-shell", "deprecation-policy",
-  "architecture-consumers-mc",
-]
-acceptance = [
-  "The release PR is merged and tagged, with test (starters) green on the dev to main PR",
-  "rk github apply on repo-kit swaps its required zizmor check to pr-checks / zizmor",
-]
-
-# --- Repo creation ---------------------------------------------------------------------------
-
-[[tasks]]
-id = "seed-tasks-toml"
-title = "rk install seeds a first tasks.toml and the TODO.md block"
-type = "feat"
-phase = "repo-new"
-owner = "lead"
-status = "done"
-priority = 2
-size = "m"
-summary = """
-The adopt half: `rk bootstrap` on an existing repo then gives it everything MC's dropped `repo adopt` wanted, apart
-from repo memory, which stays MC's.
-"""
-acceptance = [
-  "`rk install` seeds a tasks.toml (seeded: never touched again) when the repo has none",
-  "TODO.md gets the rendered tasks block, and `rk tasks check` passes on the result",
-  "The seeded file's header states the lifecycle and links docs/tasks.md#lifecycle",
-]
-
-[[tasks]]
-id = "rk-new"
-title = "rk new: a new GitHub repo from a starter, bootstrapped"
-type = "feat"
-phase = "repo-new"
-owner = "lead"
-priority = 2
-size = "l"
-depends_on = ["seed-tasks-toml"]
-summary = """
-`rk new <name> --starter <kind>`: create the repo through `github.py`, render the starter (`repo_kit.starters`), run
-`uv lock`, make the first commit on `main`, create `dev`, then `rk bootstrap`. MC turns a brief into the first tasks.
-"""
-acceptance = [
-  "Safe to re-run, and ends with the list of what changed",
-  "`rk github apply` stays with you: rk new prints it as the next step",
-  "`--json` on the rk/1 envelope, and RK_UNATTENDED works for MC",
-  "The new repo has CI green on its first PR, and a seeded tasks.toml",
-]
-
-[[tasks]]
-id = "starters-ci"
-title = "CI runs each starter's own checks on release PRs"
-type = "ci"
-phase = "repo-new"
-owner = "lead"
-status = "done"
-priority = 3
-size = "s"
-acceptance = ["Release PRs run tests/unit/test_starters.py with RK_SLOW_TESTS=1, so a broken starter can't ship"]
-
 # --- 1.0 -------------------------------------------------------------------------------------
-
-[[tasks]]
-id = "deprecation-policy"
-title = "Deprecation policy, and docs/api.md frozen"
-type = "docs"
-phase = "v1-0"
-owner = "lead"
-acceptance = [
-  "A deprecation policy is written down",
-  "docs/api.md is marked frozen for 1.0",
-]
-
-[[tasks]]
-id = "architecture-consumers-mc"
-title = "architecture.md section: Consumers: Mission Control"
-type = "docs"
-phase = "v1-0"
-owner = "lead"
-paths = ["docs/architecture.md"]
-acceptance = ["docs/architecture.md has a 'Consumers: Mission Control' section"]
-
-[[tasks]]
-id = "coverage-and-no-shell"
-title = "Coverage floor, and a no-shell-string test"
-type = "test"
-phase = "v1-0"
-owner = "lead"
-acceptance = [
-  "CI fails below a coverage floor",
-  "A test fails if any subprocess call takes a shell string",
-]
 
 [[tasks]]
 id = "zizmor-in-consumers"
@@ -339,34 +158,43 @@ status = "done"
 acceptance = ["Consumer repos run zizmor on their workflows through repo-kit"]
 
 [[tasks]]
-id = "zizmor-suppression-reasons"
-title = "zizmor suppressions carry a reason; no whole-audit disables"
-type = "ci"
+id = "upgrade-installs-engine"
+title = "rk upgrade <version> installs that rk itself, then upgrades"
+type = "feat"
 phase = "v1-0"
 owner = "lead"
-size = "s"
+priority = 1
+size = "m"
 summary = """
-From the #104 review. repo-kit's own `# zizmor: ignore[...]` lines give no reason, and nothing stops a
-`.github/zizmor.yml` from switching a whole audit off, which hides every later finding of that kind.
+Today an upgrade is two steps (`uv tool install --force …@vX`, then `rk upgrade`), and an activated venv can shadow
+the rk uv installed: on 2026-12-05 `rk upgrade 0.7.0` still ran the repo-kit venv's 0.6.0 and refused.
 """
 acceptance = [
-  "pr-checks fails on a `# zizmor: ignore[rule]` with no reason, and on a zizmor.yml that disables a whole audit",
-  "The rule lives in checks.py and runs through rk; repo-kit's own suppressions each give a reason",
-  "docs state the convention and the scan's scope: offline, .github/workflows only",
-  "docs/rulesets.md states that a new required check is version-gated, like ZIZMOR_SINCE",
+  "`rk upgrade <version>` and `--latest` (tag via github.py) run `uv tool install --force` for that tag when needed",
+  "It then runs the installed rk by absolute path from `uv tool dir --bin`, never the first rk on PATH",
+  "It refuses to replace an editable or source install of rk, and says what to do instead",
+  "It and `rk doctor` warn when the rk on PATH isn't uv's (e.g. an activated venv), naming both paths",
+  "`rk fleet upgrade` installs once, then upgrades each repo",
+  "Re-runnable, lists the engine install under Changed, has --json; unattended needs an explicit version",
+  "Tests use a fake uv runner; docs/adoption.md shows the one-step upgrade",
 ]
 
 [[tasks]]
-id = "zizmor-hash-pinned"
-title = "pr-checks installs zizmor with pinned hashes"
-type = "ci"
+id = "upgrade-reports-lock-writes"
+title = "rk upgrade lists every lock write and never drops unknown entries"
+type = "fix"
 phase = "v1-0"
 owner = "lead"
+priority = 1
 size = "s"
-summary = "From the #104 review: `pip install zizmor==<version>` runs in every consumer's CI with no hash check."
+summary = """
+On 2026-12-05 `rk upgrade` in repo-kit with an older engine printed "Changed: nothing" but rewrote .repo-kit.lock:
+it dropped the seeded `tasks.toml` entry (extras/tasks) and added `ref_sha`/`ref_sha_version`.
+"""
 acceptance = [
-  "The pr-checks zizmor job installs with --require-hashes",
-  "docs say how to bump the version and its hashes, since Dependabot doesn't track it",
+  "A run that rewrites .repo-kit.lock lists it under Changed",
+  "An engine that doesn't know a lock entry's layer refuses before writing, instead of dropping the entry",
+  "A scenario test reproduces the 2026-12-05 diff and now fails safe",
 ]
 
 [[tasks]]

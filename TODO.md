@@ -54,27 +54,13 @@ Done when every command MC calls has `--json` on the envelope.
 
 - [ ] **(lead)** A wt publish spike through the Git Data API (blocked: waits for a scratch repo with gth-release-bot installed (you))
 - [ ] **(lead)** rk wt publish: re-create local commits through the Git Data API
-- [ ] **(you)** Release 0.7: --json, plugin skills, rk new, zizmor, coverage floor
-
-## Repo creation: `rk new` and adopt
-
-Moved from Mission Control (mission-control#18): creating and adopting repos belongs here, next to `rk bootstrap`, so
-MC's factory works through repos that come ready. The starters and their renderer are already here
-([docs/starters.md](docs/starters.md)).
-
-Done when `rk new` makes a bootstrapped repo from a starter, with a first `tasks.toml`.
-
-- [ ] **(lead)** rk new: a new GitHub repo from a starter, bootstrapped
 
 ## 1.0: rk as the agent API, 1.0
 
 Done when the API is frozen and MC's own repos are managed by rk.
 
-- [ ] **(lead)** Deprecation policy, and docs/api.md frozen
-- [ ] **(lead)** architecture.md section: Consumers: Mission Control
-- [ ] **(lead)** Coverage floor, and a no-shell-string test
-- [ ] **(lead)** zizmor suppressions carry a reason; no whole-audit disables
-- [ ] **(lead)** pr-checks installs zizmor with pinned hashes
+- [ ] **(lead)** rk upgrade <version> installs that rk itself, then upgrades
+- [ ] **(lead)** rk upgrade lists every lock write and never drops unknown entries
 - [ ] **(lead)** Drop repo-kit's own zizmor job once pr-checks / zizmor is required
 - [ ] **(lead)** Phase 4 finished
 - [ ] **(you)** Bootstrap mission-control and claude-handoff, in [fleet.repos]
