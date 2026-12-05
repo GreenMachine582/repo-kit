@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "rk/1/fleet-run",
+  "title": "result of rk fleet doctor, sync --check and upgrade",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "repos"
+  ],
+  "properties": {
+    "repos": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "slug",
+          "status",
+          "detail"
+        ],
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "OK",
+              "WARN",
+              "FAIL",
+              "SKIP",
+              "PLAN",
+              "PR"
+            ]
+          },
+          "detail": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

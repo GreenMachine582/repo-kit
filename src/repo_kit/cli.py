@@ -425,6 +425,34 @@ def _fleet_list_json() -> int:
         return exc.exit_code
 
 
+def _fleet_json(action: str, args: argparse.Namespace) -> int:
+    from repo_kit import fleet, git
+    from repo_kit.config import load_user_config
+
+    def work(
+        changed: list[str], say: Callable[[str], None]
+    ) -> tuple[dict[str, Any], list[Problem]]:
+        user = load_user_config()
+        rows: list[fleet.RepoResult] = []
+        if action == "doctor":
+            fleet.run_doctor(user, args.repo, say=say, found=rows)
+        elif action == "sync":
+            fleet.run_sync_check(user, args.repo, say=say, found=rows)
+        else:
+            fleet.run_upgrade(
+                user,
+                args.repo,
+                apply=args.apply,
+                resolve_sha=git.resolve_release_sha,
+                say=say,
+                found=rows,
+            )
+            changed.extend(fleet.opened(rows))
+        return fleet.run_document(rows)
+
+    return output.run_json(f"fleet {action}", work)
+
+
 def _fleet(action: str) -> Handler:
     def handler(args: argparse.Namespace) -> int:
         from repo_kit import fleet, git
@@ -432,6 +460,8 @@ def _fleet(action: str) -> Handler:
 
         if action == "list" and args.json:
             return _fleet_list_json()
+        if action != "configure" and args.json:
+            return _fleet_json(action, args)
         user = load_user_config()
         if action == "list":
             return fleet.run_list(user)
@@ -470,10 +500,10 @@ def _add_fleet(sub: SubParsers) -> None:
         help="the repos in [fleet.repos] and whether each path is its checkout",
     ).set_defaults(handler=_fleet("list"))
     fleet_sub.add_parser(
-        "doctor", parents=[only], help="rk doctor in each repo (read-only)"
+        "doctor", parents=[only, JSON_FLAG], help="rk doctor in each repo (read-only)"
     ).set_defaults(handler=_fleet("doctor"))
     sync = fleet_sub.add_parser(
-        "sync", parents=[only], help="rk sync --check in each repo (read-only)"
+        "sync", parents=[only, JSON_FLAG], help="rk sync --check in each repo (read-only)"
     )
     sync.add_argument(
         "--check", action="store_true", required=True, help="the only mode: write nothing"
@@ -488,7 +518,9 @@ def _add_fleet(sub: SubParsers) -> None:
     )
     configure.set_defaults(handler=_fleet("configure"))
     upgrade = fleet_sub.add_parser(
-        "upgrade", parents=[only], help="one rk upgrade PR per repo (a dry run without --apply)"
+        "upgrade",
+        parents=[only, JSON_FLAG],
+        help="one rk upgrade PR per repo (a dry run without --apply)",
     )
     upgrade.add_argument("--apply", action="store_true", help="push the branches and open the PRs")
     upgrade.set_defaults(handler=_fleet("upgrade"))
