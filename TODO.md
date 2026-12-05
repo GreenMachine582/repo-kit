@@ -9,15 +9,6 @@ the block. Items are tagged **(you)** when only the repo owner can do them (admi
 unless pulled forward.
 
 <!-- >>> repo-kit: tasks -->
-## Next: upkeep
-
-Small fixes that unblock day-to-day work, then a release. The release task is yours and depends on the tasks it ships,
-so `rk tasks next` reaches it exactly when they're done (docs/tasks.md#lifecycle).
-
-Done when Dependabot PRs pass on their own, the task file can't be committed out of sync, and a release has shipped.
-
-- [ ] **(you)** Release: starters, task staleness, Dependabot, render hook, release_due
-
 ## Phase 2, pilot on photo-ledger (`main` only → `dev-main`, pinned to 0.4.0)
 
 Steps are in [docs/adoption.md](docs/adoption.md#photo-ledger). On 2026-11-17 and 2026-11-18 these passed:
@@ -64,7 +55,7 @@ Done when every command MC calls has `--json` on the envelope.
 
 - [ ] **(lead)** Plugin next-task and open-pr skills, with a [plugin] table
 - [ ] **(lead)** doctor warns when the repo-kit plugin is enabled but not installed
-- [ ] **(lead)** A wt publish spike through the Git Data API
+- [ ] **(lead)** A wt publish spike through the Git Data API (blocked: waits for a scratch repo with gth-release-bot installed (you))
 - [ ] **(lead)** rk wt publish: re-create local commits through the Git Data API
 - [ ] **(lead)** --json on the remaining commands; doctor and status on the envelope
 

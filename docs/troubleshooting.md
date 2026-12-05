@@ -20,6 +20,7 @@ Start with `rk doctor`: it is read-only and names most problems.
 | `rk github apply` fails with HTTP 403 on a private repo | Rulesets on private repos need GitHub Pro, Team or Enterprise | Upgrade the plan, or make the repo public |
 | `doctor` lists a stale worktree | Its PR has merged or closed | `rk wt done <branch>` |
 | `doctor` warns `worktree-foreign` or `worktree-root-mount` | The repo is shared between a Windows host and a container, or `worktree_root` is on a Windows drive mount | One clone per environment, and a container volume for `worktree_root`: [containers.md](containers.md) |
+| `doctor` warns the plugin is enabled but not installed | `.claude/settings.json` enables repo-kit, but `~/.claude/plugins/installed_plugins.json` doesn't list it, and Claude skips such a plugin silently, so no repo-kit skills load | `claude plugin install repo-kit@repo-kit`, then restart the session |
 | `doctor` lists an override | A file is `unmanaged` in `[overrides]` | Intended? Keep it. Otherwise remove the override and `rk sync` |
 | A worktree's venv behaves oddly | It's inside OneDrive or another synced folder | Set `worktree_root` outside it in `~/.config/repo-kit/config.toml` |
 | `Fatal error in launcher` on Windows | A stale `rk` elsewhere on `PATH` | `where.exe rk`, then remove that copy or reinstall with `uv tool install` |

@@ -383,7 +383,7 @@ def check_overrides(repo_root: Path, config: RepoConfig) -> list[Check]:
     return checks
 
 
-def check_plugin(repo_root: Path) -> Check:
+def check_plugin(repo_root: Path, home: Path | None = None) -> Check:
     try:
         missing = bootstrap.plan_plugin_settings(repo_root) is not None
     except RkError as exc:
@@ -394,7 +394,25 @@ def check_plugin(repo_root: Path) -> Check:
             f"plugin: {bootstrap.SETTINGS_PATH} lacks the repo-kit marketplace or plugin",
             "run `rk install`",
         )
+    if _plugin_installed(home) is False:
+        return _warn(
+            "plugin",
+            f"plugin: repo-kit is enabled in {bootstrap.SETTINGS_PATH} but not installed for you",
+            f"it is skipped silently until you run `claude plugin install {bootstrap.PLUGIN}`",
+        )
     return _ok("plugin", f"plugin: repo-kit is in {bootstrap.SETTINGS_PATH}")
+
+
+def _plugin_installed(home: Path | None) -> bool | None:
+    """Whether `~/.claude/plugins/installed_plugins.json` lists the plugin; None when it can't
+    tell (no home, no file, unreadable). Only ever read."""
+    try:
+        path = (home or Path.home()) / ".claude" / "plugins" / "installed_plugins.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, RuntimeError, ValueError):
+        return None
+    plugins = data.get("plugins", data) if isinstance(data, dict) else None
+    return bootstrap.PLUGIN in plugins if isinstance(plugins, dict) else None
 
 
 def check_commit_signing(repo_root: Path, config: RepoConfig) -> Check:
