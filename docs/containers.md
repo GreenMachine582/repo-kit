@@ -53,6 +53,13 @@ worktree_root = "/work/wt"
   label). It runs only on your approval.
 - The App keys and `rk secrets` never enter the container.
 
+## The plugin
+
+The MC image runs `claude plugin install repo-kit@repo-kit`. A plugin that `.claude/settings.json` enables but the user
+hasn't installed is skipped silently: the agent would have no repo-kit skills and nothing to say why. To check, run
+`rk doctor` in the container: it warns when the plugin is enabled but missing from
+`~/.claude/plugins/installed_plugins.json`, and prints the install command.
+
 ## Signing
 
 Commit signing for agent commits is still open: see [TODO.md](../TODO.md). Until it's decided, workers hold no signing

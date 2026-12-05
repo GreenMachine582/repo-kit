@@ -3,15 +3,6 @@
 # prunes what a release shipped (docs/tasks.md#lifecycle).
 schema = 1
 
-[phases.upkeep]
-title = "Next: upkeep"
-order = 1
-summary = """
-Small fixes that unblock day-to-day work, then a release. The release task is yours and depends on the tasks it ships,
-so `rk tasks next` reaches it exactly when they're done (docs/tasks.md#lifecycle).
-"""
-done_when = "Dependabot PRs pass on their own, the task file can't be committed out of sync, and a release has shipped."
-
 [phases.phase-2]
 title = "Phase 2, pilot on photo-ledger (`main` only → `dev-main`, pinned to 0.4.0)"
 order = 2
@@ -73,80 +64,6 @@ title = "🔭 Future"
 order = 99
 parked = true
 summary = "Registered, not planned. Each is picked up on its own, after Phase 4, unless pulled forward."
-
-# --- Upkeep ----------------------------------------------------------------------------------
-
-[[tasks]]
-id = "dependabot-prs"
-title = "Dependabot PRs pass pr-title and skip CI they don't need"
-type = "ci"
-phase = "upkeep"
-owner = "lead"
-priority = 1
-status = "done"
-size = "s"
-issue = 91
-summary = """
-Dependabot copies the `ci:` prefix into the PR title, so `pr-title` fails (#78; #6 needed a hand fix). Leaning: exempt
-PRs authored by `dependabot[bot]` in `checks.py`, with the author taken from the event. Options and the CI-scope
-question are in #91.
-"""
-acceptance = [
-  "A Dependabot PR passes pr-title with no hand edit, the author coming from the event, not the title",
-  "A workflow-only Dependabot PR skips the test, container and plugin jobs; required checks still report",
-  "#78 is merged",
-]
-
-[[tasks]]
-id = "tasks-render-hook"
-title = "A local hook refuses committing tasks.toml with TODO.md out of sync"
-type = "feat"
-phase = "upkeep"
-owner = "lead"
-priority = 1
-status = "done"
-size = "s"
-summary = """
-CI already fails `pr-checks / tasks` when the render file drifts. This catches it at commit time, through the hooks
-`rk install` writes next to `commit-msg`.
-"""
-acceptance = [
-  "Committing a staged task file while the [tasks].render file is out of sync is refused, naming `rk tasks render`",
-  "The hook never writes or stages files",
-  "With no [tasks] table it does nothing",
-]
-
-[[tasks]]
-id = "release-upkeep"
-title = "Release: starters, task staleness, Dependabot, render hook, release_due"
-type = "chore"
-phase = "upkeep"
-owner = "you"
-priority = 1
-size = "s"
-depends_on = ["dependabot-prs", "tasks-render-hook", "release-due-warning"]
-acceptance = [
-  "The release PR is merged and tagged",
-  "mission-control's follow-up is unblocked: rk upgrade, and its CLAUDE.md points at docs/tasks.md#lifecycle",
-]
-
-[[tasks]]
-id = "release-due-warning"
-title = "release_due: warn when enough has merged since the last tag"
-type = "feat"
-phase = "upkeep"
-owner = "lead"
-priority = 2
-status = "done"
-size = "m"
-summary = """
-Makes the release cadence deterministic: the lead adds a release task when this fires, instead of judging it.
-"""
-acceptance = [
-  "`rk tasks check` warns release_due when feat/fix commits since the latest tag reach [tasks].release_every",
-  "release_every defaults to 5, and 0 turns it off; commits are counted with git.log_subjects and parse_header",
-  "docs/tasks.md says to add a release task when it fires",
-]
 
 # --- Phase 2 ---------------------------------------------------------------------------------
 
@@ -264,6 +181,8 @@ title = "A wt publish spike through the Git Data API"
 type = "chore"
 phase = "v0-7"
 owner = "lead"
+status = "blocked"
+blocked_reason = "waits for a scratch repo with gth-release-bot installed (you)"
 summary = """
 Check whether a custom author keeps the signature, and how symlinks, file modes, deletions and large binaries go
 through the Git Data API.

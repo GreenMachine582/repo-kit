@@ -205,8 +205,9 @@ Moves from `main` only to `dev-main` (Phase 2).
      block and the four CONTRIBUTING blocks (Branches, with the `dev` diagram; Pull requests; Several PRs at once;
      Releasing).
 3. By hand:
-   - `next-task` step 5 uses `worktree-start`;
-   - `open-pr` targets `dev`, opens drafts, marks them ready, and syncs with `worktree-sync`;
+   - `next-task` and `open-pr` now come from the repo-kit plugin: delete the repo's own `.claude/skills/next-task` and
+     `open-pr`. If it needs more than the defaults, set `[plugin]` in `.repo-kit.toml`: `read` (files `next-task`
+     reads), `audit` (rules `open-pr` checks the diff against) and `owner` ([configuration.md](configuration.md#plugin));
    - `CLAUDE.md` gets a short prose note pointing to `.repo-kit.toml`;
    - delete `.github/workflows/release-please.yml` (the managed `release.yml` replaces it). `bootstrap` already set
      `gth-release-bot`'s new variable and secret ([github-app.md](github-app.md#releases-gth-release-bot)).
