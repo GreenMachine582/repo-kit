@@ -5,6 +5,10 @@
 What a tool (such as Mission Control) can rely on when it drives `rk`: one JSON envelope, stable error codes and a fixed
 exit-code contract. Nothing needs scraping from text.
 
+> **Frozen for 1.0.** From 1.0 this page is the contract: the envelope, the `result` schemas, the error codes, the
+> exit codes and the commands that take `--json` change only as [Deprecation](#deprecation) says. Until then, changes
+> stay additive (see [Stability](#stability)), with any break named in a `BREAKING CHANGE:` commit footer.
+
 ## Which commands
 
 `--json` prints one `rk/1` document on stdout and nothing else. Progress text, and the output of `[worktree].setup` and
@@ -151,3 +155,26 @@ With `--json`, a refusal here is an ordinary `rk/1` envelope.
 Before 1.0, changes inside `rk/1` are additive: new keys, new error codes and new commands, never a renamed or removed
 key. A breaking change moves to `rk/2`. Read the keys you need and ignore the rest. Error codes are the thing to branch
 on; `message` is for people and can change.
+
+## Deprecation
+
+From 1.0, nothing in this page is removed or changed in meaning without going through these steps. It covers an `rk/1`
+field in an envelope or a `result` schema, an error `code`, a command, a flag and an exit code.
+
+1. **Announce.** The change that deprecates it, in a minor release, adds a `deprecations` entry to the release notes
+   (a `deprecate:` line in the commit body that release-please carries into the changelog), marks the item here as
+   *deprecated in X.Y* with what replaces it, and updates its schema (`"deprecated": true` on a field). The item keeps
+   its exact behaviour.
+2. **Warn.** A deprecated command or flag also prints `rk: <item> is deprecated since X.Y: use <replacement>` to
+   stderr, never stdout, and never changes the exit code. A deprecated field or code has no runtime warning: its
+   schema and this page are the notice.
+3. **Keep it working.** It keeps working for at least two minor releases after the one that announced it and at least
+   90 days, whichever is longer. A replacement is available from the announcing release, so callers can move before
+   anything is removed.
+4. **Remove.** Removal is a breaking change: a major release, with `rk/2` for the envelope, and a `BREAKING CHANGE:`
+   footer naming the item.
+
+What is not covered: the human text on stdout and stderr, `message` in `errors`, and the order of `errors` and
+`changed` entries beyond what this page states. Adding a field, a code, a command or a flag is not a deprecation: it
+is allowed in any minor release, so callers must ignore what they don't know. A security fix may remove or change an
+item sooner, and says so in the release notes.

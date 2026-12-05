@@ -37,7 +37,7 @@ jobs:
       - run: ruff check .
       - run: ruff format --check .
       - run: mypy
-      - run: pytest
+      - run: pytest --cov
 
   # Windows is the slow runner, and sessions here already run the full suite on Windows before each commit
   # (CLAUDE.md). So it runs on release PRs (into main) and after each merge to dev, not on every PR into dev. A job
