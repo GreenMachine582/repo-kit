@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.7.0](https://github.com/GreenMachine582/repo-kit/compare/v0.6.0...v0.7.0) (2026-12-05)
+
+
+### ⚠ BREAKING CHANGES
+
+* **json:** `rk doctor --json` and `rk status --json` no longer print their schema_version 1 documents. They print the rk/1 envelope: the checks and status data are under `result`, and `error` is now `errors[]`. See docs/api.md.
+
+### Features
+
+* **doctor:** warn when the repo-kit plugin is enabled but not installed ([61dc3bd](https://github.com/GreenMachine582/repo-kit/commit/61dc3bdab447ce70c2db13f97cb6e14f96f5ae21))
+* **install:** seed tasks.toml and the TODO.md tasks block ([dd5be45](https://github.com/GreenMachine582/repo-kit/commit/dd5be45bb59fdd24d156101227445e48cdeaf84c))
+* **json:** --json on doctor, status, sync --check, github diff, branches prune and check * ([37af59e](https://github.com/GreenMachine582/repo-kit/commit/37af59e592f8829f95a25d6e7ef7d3bf306b3dc1))
+* **json:** --json on fleet doctor, fleet sync --check and fleet upgrade ([565e88a](https://github.com/GreenMachine582/repo-kit/commit/565e88a5fd66215264a633dd9445c66153cc222a))
+* **json:** move doctor --json and status --json onto the rk/1 envelope ([6fecd32](https://github.com/GreenMachine582/repo-kit/commit/6fecd32d7447b6f8b29834568aa75d1ad93b7264))
+* **new:** rk new creates a repo from a starter and bootstraps it ([d156cc8](https://github.com/GreenMachine582/repo-kit/commit/d156cc85090d30e372195fbc1221c7104e7449fd))
+* **plugin:** next-task and open-pr skills, with a [plugin] table ([9fccb15](https://github.com/GreenMachine582/repo-kit/commit/9fccb15c1dafde9181577b13784bf0a404462d4c))
+
+
+### Bug Fixes
+
+* **doctor:** import json again after merging dev ([e92772d](https://github.com/GreenMachine582/repo-kit/commit/e92772dff4f09716fe1164ddd1ed37649566d1a5))
+* **rulesets:** require pr-checks / zizmor only from repo-kit 0.7.0 ([ed0d1cb](https://github.com/GreenMachine582/repo-kit/commit/ed0d1cbd6357eb91631158292fd869287cbb082d))
+
 ## [0.6.0](https://github.com/GreenMachine582/repo-kit/compare/v0.5.0...v0.6.0) (2026-12-04)
 
 
