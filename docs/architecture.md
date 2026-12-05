@@ -64,7 +64,7 @@ repo-kit/
 ├── .claude-plugin/marketplace.json
 ├── plugins/repo-kit/
 │   ├── .claude-plugin/plugin.json
-│   └── skills/{worktree-start,worktree-sync,worktree-done}/SKILL.md
+│   └── skills/{worktree-start,worktree-sync,worktree-done,next-task,open-pr}/SKILL.md
 ├── src/repo_kit/                 # see the module table
 ├── templates/
 │   ├── common/                   # every repo: callers, .gitignore block
