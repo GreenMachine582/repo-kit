@@ -82,8 +82,9 @@ rk that did the upgrade.
    deleted, stripped or dropped from the lock by the sync, and listed under `Changed:`
    ([rules](shared-files.md#removed-and-renamed-templates)). A hand-edited managed file refuses the sync.
 6. **The lock is never trimmed by an older rk.** If `.repo-kit.lock` records a file from a template layer this rk
-   doesn't have (a lock written by a newer rk, such as `extras/tasks`), `rk sync` and `rk upgrade` refuse before writing
-   instead of dropping the entry. Any run that rewrites the lock lists `wrote .repo-kit.lock` under `Changed:`.
+   doesn't have (a lock written by a newer rk, such as `extras/tasks`) and this rk is older than the lock's or the
+   repo's release, `rk sync` and `rk upgrade` refuse before writing instead of dropping the entry. From the same or a
+   newer rk, an unknown layer means the release removed it, and the removal rules apply. Any run that rewrites the lock lists `wrote .repo-kit.lock` under `Changed:`.
 
 Running it again at the same pin prints "already at X.Y.Z" and changes nothing.
 
