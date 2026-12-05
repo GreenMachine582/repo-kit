@@ -348,6 +348,14 @@ class GhCliGitHub:
             raise GitHubError(f"`gh api {' '.join(args)}` failed:\n{failure_detail(proc)}")
         return json.loads(proc.stdout) if proc.stdout.strip() else None
 
+    def latest_release_tag(self) -> str:
+        """The tag of this repo's newest published release."""
+        data = self._api(f"{self._repo}/releases/latest")
+        tag = data.get("tag_name") if isinstance(data, dict) else None
+        if not isinstance(tag, str) or not tag:
+            raise GitHubError(f"{self.owner}/{self.repo} has no latest release with a tag")
+        return tag
+
     def _paged(self, path: str) -> list[Any]:
         """Every item of a list endpoint."""
         separator = "&" if "?" in path else "?"
@@ -583,12 +591,7 @@ class GhCliGitHub:
 def latest_release() -> str:
     """The tag of repo-kit's newest published release (`vX.Y.Z`), by `gh api`. Public data, so
     any `gh` login will do."""
-    gh = GhCliGitHub("GreenMachine582", "repo-kit")
-    data = gh._api(f"{gh._repo}/releases/latest")
-    tag = data.get("tag_name") if isinstance(data, dict) else None
-    if not isinstance(tag, str) or not tag:
-        raise GitHubError("repo-kit's latest release has no tag_name")
-    return tag
+    return GhCliGitHub("GreenMachine582", "repo-kit").latest_release_tag()
 
 
 class GhCliRepoCreator:
