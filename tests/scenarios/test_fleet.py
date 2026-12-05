@@ -334,3 +334,81 @@ def test_list_json_is_the_registry(make_repo, tmp_path):
     ]
     assert doc["result"]["repos"][0]["path"] == str(a)
     assert [e["code"] for e in doc["errors"]] == ["repo_unusable"]
+
+
+def validated(text: str) -> dict:
+    from jsonschema import Draft202012Validator
+
+    schemas = Path(repo_kit.__file__).parent / "schemas"
+    doc = json.loads(text)
+    for name, instance in (("envelope.json", doc), ("fleet-run.json", doc["result"])):
+        schema = json.loads((schemas / name).read_text(encoding="utf-8"))
+        Draft202012Validator(schema).validate(instance)
+    return doc
+
+
+@pytest.fixture
+def cli_fleet(monkeypatch):
+    def use(config):
+        monkeypatch.setattr("repo_kit.config.load_user_config", lambda: config)
+
+    return use
+
+
+def test_fleet_doctor_json(make_repo, cli_fleet, monkeypatch, capsys):
+    from repo_kit import doctor
+    from repo_kit.cli import main
+    from repo_kit.doctor import Check, Status
+
+    a, b = make_repo("a"), make_repo("b")
+    cli_fleet(user_config(a=a, b=b))
+    results = {a: [Check(Status.OK, "t", id="t")], b: [Check(Status.FAIL, "boom", id="boom")]}
+    monkeypatch.setattr(doctor, "run_checks", lambda path: results[path])
+
+    code = main(["fleet", "doctor", "--json"])
+
+    doc = validated(capsys.readouterr().out)
+    assert code == 1 and doc["ok"] is False and doc["command"] == "fleet doctor"
+    assert [(r["slug"], r["status"]) for r in doc["result"]["repos"]] == [
+        ("local/a", "OK"),
+        ("local/b", "FAIL"),
+    ]
+    assert [e["code"] for e in doc["errors"]] == ["repo_failed"]
+
+
+def test_fleet_sync_json(make_repo, cli_fleet, capsys):
+    from repo_kit.cli import main
+
+    cli_fleet(user_config(a=make_repo("a")))
+    code = main(["fleet", "sync", "--check", "--json"])
+    doc = validated(capsys.readouterr().out)
+    assert doc["command"] == "fleet sync"
+    assert doc["ok"] is (code == 0)
+    assert [r["slug"] for r in doc["result"]["repos"]] == ["local/a"]
+
+
+def test_fleet_upgrade_json_lists_the_prs_it_opened(make_repo, templates, cli_fleet, capsys):
+    a = make_repo("a")
+    rows: list[fleet.RepoResult] = []
+    code = fleet.run_upgrade(
+        user_config(a=a),
+        apply=True,
+        github_for=lambda _o, _r: FakeGitHub(),
+        templates=templates,
+        say=lambda _m: None,
+        found=rows,
+    )
+    result, errors = fleet.run_document(rows)
+    assert (code, errors) == (0, [])
+    assert [(r["slug"], r["status"]) for r in result["repos"]] == [("local/a", "PR")]
+    [entry] = fleet.opened(rows)
+    assert entry.startswith("local/a: PR #1 opened: 1.0.0 -> 1.1.0")
+
+
+def test_fleet_json_refuses_with_no_repos(cli_fleet, capsys):
+    from repo_kit.cli import main
+
+    cli_fleet(UserConfig())
+    code = main(["fleet", "doctor", "--json"])
+    doc = json.loads(capsys.readouterr().out)
+    assert (code, doc["ok"], doc["result"]) == (1, False, None)

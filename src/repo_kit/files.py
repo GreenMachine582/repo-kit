@@ -287,6 +287,8 @@ def layers_for(config: RepoConfig) -> list[str]:
     layers = ["common", f"profiles/{config.profile}"]
     if config.extras.use_local_gth:
         layers.append("extras/use-local-gth")
+    if config.tasks_set:
+        layers.append("extras/tasks")
     return layers
 
 
