@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "rk/1/check-pr-title",
+  "title": "result of rk check pr-title",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "title",
+    "rule",
+    "exempt",
+    "problem"
+  ],
+  "properties": {
+    "title": {
+      "type": "string"
+    },
+    "rule": {
+      "type": "string"
+    },
+    "exempt": {
+      "type": "boolean"
+    },
+    "problem": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  }
+}

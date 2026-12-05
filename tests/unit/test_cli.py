@@ -102,15 +102,8 @@ def test_upgrade_reaches_run_upgrade_and_prints_what_changed(monkeypatch, capsys
 
 @pytest.mark.parametrize("code", [0, 1])
 def test_doctor_returns_run_doctors_exit_code(monkeypatch, code):
-    monkeypatch.setattr(doctor, "run_doctor", lambda _cwd, as_json=False: code)
+    monkeypatch.setattr(doctor, "run_doctor", lambda _cwd: code)
     assert main(["doctor"]) == code
-
-
-def test_doctor_json_flag_is_passed_on(monkeypatch):
-    seen = []
-    monkeypatch.setattr(doctor, "run_doctor", lambda _cwd, as_json=False: seen.append(as_json) or 0)
-    assert main(["doctor", "--json"]) == 0
-    assert seen == [True]
 
 
 @pytest.mark.parametrize(
@@ -134,7 +127,7 @@ def test_check_commands_reach_checks_and_return_its_code(monkeypatch, argv, targ
 
 def test_check_pre_commit_reaches_tasks_and_returns_its_code(monkeypatch):
     seen = []
-    monkeypatch.setattr(tasks, "run_pre_commit", lambda cwd: seen.append(cwd) or 1)
+    monkeypatch.setattr(tasks, "run_pre_commit", lambda cwd, as_json=False: seen.append(cwd) or 1)
     assert main(["check", "pre-commit"]) == 1
     assert seen == [Path.cwd()]
 

@@ -11,7 +11,8 @@ from repo_kit.fleet import RepoResult, Status
 
 
 def doc(*checks):
-    return json.dumps({"ok": True, "checks": [{"name": n, "status": s} for n, s in checks]})
+    rows = [{"name": n, "status": s} for n, s in checks]
+    return json.dumps({"ok": True, "result": {"checks": rows}})
 
 
 def test_summary_is_the_worst_status_and_names_what_is_wrong():
