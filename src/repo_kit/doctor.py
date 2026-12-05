@@ -8,6 +8,7 @@ config describes; the latest release comes later. See docs/adoption.md.
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import sys
