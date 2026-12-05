@@ -46,6 +46,10 @@ with errors makes every `rk tasks` command exit 1 with `ok` false, and its `resu
 warnings. A bad argument (`unknown_task`, or an unknown `--phase`) exits 1 with `result` null. See
 [tasks.md](tasks.md).
 
+`rk doctor --json` and `rk status --json` used to print their own `schema_version: 1` documents. They now print the
+`rk/1` envelope: `ok` and the checks moved under `result`, and `error` became `errors[]`. This is a breaking change
+for anything that parsed the old shape.
+
 The check commands (`doctor`, `sync --check`, `github diff`, `check *`) and `branches prune` put what they found in
 `result` and exit 1 with `ok` false when it is a failure, with one entry in `errors` per finding: the `result` is
 still there, so a caller can read the details. `sync --json` needs `--check`, and `github apply` has no `--json`: it
