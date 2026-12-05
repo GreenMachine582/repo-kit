@@ -167,7 +167,8 @@ command with no commit in the lock asks the network:
 
 - **`rk upgrade`** (and `rk install`, `rk fleet upgrade`) asks repo-kit's remote where `v<version>` points, with
   `git ls-remote` (no new dependency, no token), follows an annotated tag to its commit, and records it in the lock
-  as `ref_sha`, with the release it belongs to as `ref_sha_version`. Re-running is how an older repo gets its commit.
+  as `ref_sha`, with the release it belongs to as `ref_sha_version`. Re-running is how an older repo gets its commit. A repo whose generated callers are all `unmanaged` (repo-kit
+  itself) has no use for it, so none is recorded.
   If the tag now points somewhere other than the recorded commit, the upgrade refuses: tags never move. If the
   remote can't be reached, it warns, records none, and the callers pin the tag only, as before.
 - **`rk sync`** uses the recorded commit when `ref_sha_version` equals the pinned `version`, and then works

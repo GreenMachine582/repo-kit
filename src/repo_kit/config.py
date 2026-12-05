@@ -205,6 +205,14 @@ class RepoConfig:
         return PROFILE_LONG_LIVED[self.profile]
 
 
+def with_version(config: RepoConfig, version: str) -> RepoConfig:
+    """`config` with another pin. `dataclasses.replace` alone would reset `tasks_set`, which is
+    set by the parser and not an init field, and so drop the `extras/tasks` layer."""
+    moved = dataclasses.replace(config, version=version)
+    object.__setattr__(moved, "tasks_set", config.tasks_set)
+    return moved
+
+
 @dataclass(frozen=True)
 class FleetConfig:
     """The repos `rk fleet` works across: `owner/name` -> where this machine keeps its checkout."""

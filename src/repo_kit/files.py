@@ -764,12 +764,16 @@ def plan_sync(
             new_files[path] = entry
 
     plan.lock = {"files": new_files, "version": config.version}
-    if isinstance(ref_sha, _Keep):  # carried as written, even if it names another release
+    # Only a generated caller names the commit: a repo whose callers are all `unmanaged` (repo-kit
+    # itself) has no use for one, so none is recorded (an existing record is carried as written).
+    callers = [f for f in plan.files if f.path in CALLERS]
+    uses_callers = not callers or any(f.action is not Action.SKIP for f in callers)
+    if isinstance(ref_sha, str) and ref_sha and uses_callers:
+        plan.lock |= {"ref_sha": ref_sha, "ref_sha_version": config.version}
+    elif isinstance(ref_sha, _Keep) or (ref_sha and not uses_callers):
         for key in ("ref_sha", "ref_sha_version"):
             if key in old_lock:
                 plan.lock[key] = old_lock[key]
-    elif ref_sha:
-        plan.lock |= {"ref_sha": ref_sha, "ref_sha_version": config.version}
     plan.lock_changed = lock_text(plan.lock) != lock_text(old_lock)
     return plan
 
