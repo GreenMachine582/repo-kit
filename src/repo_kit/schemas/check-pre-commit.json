@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "rk/1/check-pre-commit",
+  "title": "result of rk check pre-commit",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "checked"
+  ],
+  "properties": {
+    "checked": {
+      "type": "boolean"
+    }
+  }
+}

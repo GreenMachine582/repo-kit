@@ -10,6 +10,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from repo_kit import git
 from repo_kit.config import load_repo_config
@@ -129,32 +130,58 @@ def types_hint() -> str:
 # --- the commands --------------------------------------------------------------------------
 
 
-def run_commits(cwd: Path, revisions: str, *, say: Callable[[str], None] = print) -> int:
-    """`rk check commits <range>`: every non-merge commit in the range. Returns the exit code."""
+def run_commits(
+    cwd: Path,
+    revisions: str,
+    *,
+    say: Callable[[str], None] = print,
+    found: dict[str, Any] | None = None,
+) -> int:
+    """`rk check commits <range>`: every non-merge commit in the range. Returns the exit code.
+    `found`, if given, gets `range`, `checked` and each `problems` entry (`sha`, `subject`,
+    `message`)."""
     repo_root = git.toplevel(cwd)
     max_len = load_repo_config(repo_root).checks.commit_header_max
     commits = git.log_subjects(repo_root, revisions)
-    bad = 0
+    problems: list[dict[str, str]] = []
     for sha, subject in commits:
         for problem in check_header(subject, max_len):
             say(f"{sha} {problem}: {subject}")
-            bad += 1
-    if bad:
-        say(f"{bad} problem(s) in {len(commits)} commit(s). Reword those commits. {types_hint()}")
+            problems.append({"sha": sha, "subject": subject, "message": problem})
+    if found is not None:
+        found.update(range=revisions, checked=len(commits), problems=problems)
+    if problems:
+        say(
+            f"{len(problems)} problem(s) in {len(commits)} commit(s). Reword those commits. "
+            f"{types_hint()}"
+        )
         return 1
     say(f"{len(commits)} commit(s) OK")
     return 0
 
 
-def run_commit_msg(cwd: Path, message_file: Path, *, say: Callable[[str], None] = print) -> int:
-    """`rk check commit-msg <file>`, as the `commit-msg` hook runs it. Returns the exit code."""
+def run_commit_msg(
+    cwd: Path,
+    message_file: Path,
+    *,
+    say: Callable[[str], None] = print,
+    found: dict[str, Any] | None = None,
+) -> int:
+    """`rk check commit-msg <file>`, as the `commit-msg` hook runs it. Returns the exit code.
+    `found`, if given, gets `skipped` (a merge commit), `header` and `problems`."""
     repo_root = git.toplevel(cwd)
+    if found is not None:
+        found.update(skipped=False, header="", problems=[])
     if git.merge_in_progress(repo_root):
+        if found is not None:
+            found["skipped"] = True
         return 0  # CI skips merge commits too
     max_len = load_repo_config(repo_root).checks.commit_header_max
     path = message_file if message_file.is_absolute() else cwd / message_file
     header = header_of(path.read_text(encoding="utf-8", errors="replace"))
     problems = check_header(header, max_len)
+    if found is not None:
+        found.update(header=header, problems=problems)
     if not problems:
         return 0
     for problem in problems:
@@ -164,12 +191,19 @@ def run_commit_msg(cwd: Path, message_file: Path, *, say: Callable[[str], None] 
 
 
 def run_pr_title(
-    cwd: Path, title: str, *, author: str | None = None, say: Callable[[str], None] = print
+    cwd: Path,
+    title: str,
+    *,
+    author: str | None = None,
+    say: Callable[[str], None] = print,
+    found: dict[str, Any] | None = None,
 ) -> int:
     """`rk check pr-title <title> [--author <login>]`, by `[checks].pr_title`. Returns the exit
-    code."""
+    code. `found`, if given, gets `title`, `rule`, `exempt` and `problem` (or None)."""
     rule = load_repo_config(git.toplevel(cwd)).checks.pr_title
     problem = check_pr_title(title, rule, author)
+    if found is not None:
+        found.update(title=title, rule=rule, exempt=author in TITLE_EXEMPT_AUTHORS, problem=problem)
     if problem:
         say(problem)
         return 1

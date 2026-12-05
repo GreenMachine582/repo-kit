@@ -8,19 +8,16 @@ docs/worktrees.md and docs/adoption.md.
 
 from __future__ import annotations
 
-import json
 from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import repo_kit
 from repo_kit import doctor, files, worktree
 from repo_kit.doctor import Check, Status
-from repo_kit.errors import RkError
 from repo_kit.worktree import Context, WorktreeStatus
-
-SCHEMA_VERSION = 1  # of the `--json` document; bump on a breaking change
 
 
 @dataclass(frozen=True)
@@ -88,12 +85,10 @@ def render(report: Report) -> str:
     return "\n".join(lines)
 
 
-def to_json(report: Report) -> str:
-    """The same data as `render`, for tools: `ok` is False only if a doctor check FAILed."""
+def result(report: Report) -> dict[str, Any]:
+    """The `result` of `rk status --json`: the same data as `render`, for tools."""
     known = not report.worktrees_note
-    document = {
-        "schema_version": SCHEMA_VERSION,
-        "ok": report.ok,
+    return {
         "repo": report.repo,
         "pin": {"version": report.pin, "rk": report.engine, "matches": report.pin_matches},
         "worktrees": [worktree.worktree_dict(st, known) for st in report.worktrees],
@@ -103,28 +98,16 @@ def to_json(report: Report) -> str:
             "problems": [doctor.check_dict(c) for c in report.problems],
         },
     }
-    return json.dumps(document, indent=2, ensure_ascii=False)
 
 
-def error_json(message: str) -> str:
-    """The `--json` document when status can't start (no repo, bad config): nothing was read."""
-    return json.dumps(
-        {"schema_version": SCHEMA_VERSION, "ok": False, "error": message},
-        indent=2,
-        ensure_ascii=False,
-    )
+def load(cwd: Path) -> Report:
+    """The report for the repo around `cwd`. Raises `RkError` if there's no repo to read."""
+    ctx = Context.load(cwd)
+    return build(ctx, doctor.run_checks(cwd))
 
 
-def run_status(cwd: Path, *, as_json: bool = False, say: Callable[[str], None] = print) -> int:
-    """The command. Returns 1 if any doctor check FAILed, else 0. With `as_json`, `say` gets
-    only the JSON document."""
-    try:
-        ctx = Context.load(cwd)
-        report = build(ctx, doctor.run_checks(cwd))
-    except RkError as exc:
-        if not as_json:
-            raise
-        say(error_json(str(exc)))
-        return 1
-    say(to_json(report) if as_json else render(report))
+def run_status(cwd: Path, *, say: Callable[[str], None] = print) -> int:
+    """The command. Returns 1 if any doctor check FAILed, else 0."""
+    report = load(cwd)
+    say(render(report))
     return 0 if report.ok else 1
