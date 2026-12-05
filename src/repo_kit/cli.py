@@ -270,6 +270,35 @@ def _bootstrap(args: argparse.Namespace) -> int:
     return 0
 
 
+def _new(args: argparse.Namespace) -> int:
+    from repo_kit import new
+
+    def run(changed: list[str], say: Callable[[str], None]) -> new.NewResult:
+        return new.run_new(
+            Path(args.into) if args.into else Path.cwd(),
+            args.name,
+            args.starter,
+            owner=args.owner,
+            private=not args.public,
+            changed=changed,
+            say=say,
+        )
+
+    if args.json:
+        return output.run_json("new", lambda changed, say: (run(changed, say).as_dict(), []))
+    changed: list[str] = []
+    try:
+        result = run(changed, print)
+    except RkError:
+        _print_changes(changed)
+        raise
+    _print_changes(changed)
+    print("Next:")
+    for step in result.next_steps:
+        print(f"  - {step}")
+    return 0
+
+
 def _check_json(kind: str, args: argparse.Namespace) -> int:
     from repo_kit import checks
 
@@ -808,6 +837,18 @@ def _add_setup_side(sub: SubParsers) -> None:
     sec_sub.add_parser(
         "show", help="list each App's Client ID and whether its key is present (never the key)"
     ).set_defaults(handler=_secrets("show"))
+
+    new = sub.add_parser(
+        "new",
+        parents=[JSON_FLAG],
+        help="create a GitHub repo from a starter and bootstrap it",
+    )
+    new.add_argument("name", help="the repo name: lowercase letters, digits and hyphens")
+    new.add_argument("--starter", required=True, help="python-lib or python-service")
+    new.add_argument("--owner", help="the account or org to create it under (default: you)")
+    new.add_argument("--public", action="store_true", help="create it public (default: private)")
+    new.add_argument("--into", help="the folder to create the checkout in (default: here)")
+    new.set_defaults(handler=_new)
 
     bootstrap = sub.add_parser("bootstrap", help="install + configure + doctor")
     bootstrap.add_argument("--profile", default="dev-main", choices=["dev-main"])

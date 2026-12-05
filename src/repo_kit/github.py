@@ -281,6 +281,24 @@ class RepoSetup(Protocol):
         ...
 
 
+class RepoCreator(Protocol):
+    """Making a repo: what `rk new` needs from GitHub, apart from one repo's own PRs."""
+
+    def default_owner(self) -> str:
+        """The account the signed-in user creates repos under."""
+        ...
+
+    def repo_exists(self, owner: str, name: str) -> bool: ...
+
+    def create_repo(self, owner: str, name: str, *, private: bool) -> str:
+        """Create an empty repo (no README, no template) and return its clone URL."""
+        ...
+
+    def clone_url(self, owner: str, name: str) -> str:
+        """The URL `origin` takes for a repo, whether or not it exists yet."""
+        ...
+
+
 ANY_BRANCH = "*"
 PROTECTED_BRANCHES = "<protected>"
 
@@ -560,3 +578,28 @@ class GhCliGitHub:
         self._gh_ok(
             "secret", "set", name, "--env", environment, "--repo", self._full_name, stdin=value
         )
+
+
+class GhCliRepoCreator:
+    """`RepoCreator` backed by the `gh` CLI."""
+
+    def __init__(self) -> None:
+        self._gh = GhCliGitHub("", "")
+
+    def default_owner(self) -> str:
+        data = self._gh._api("user")
+        login = data.get("login") if isinstance(data, dict) else None
+        if not login:
+            raise GitHubError("GitHub didn't say who is signed in: run `gh auth login`")
+        return str(login)
+
+    def repo_exists(self, owner: str, name: str) -> bool:
+        return self._gh._api(f"repos/{owner}/{name}", allow_404=True) is not None
+
+    def clone_url(self, owner: str, name: str) -> str:
+        return f"https://github.com/{owner}/{name}.git"
+
+    def create_repo(self, owner: str, name: str, *, private: bool) -> str:
+        visibility = "--private" if private else "--public"
+        self._gh._gh_ok("repo", "create", f"{owner}/{name}", visibility)
+        return self.clone_url(owner, name)

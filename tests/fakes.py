@@ -296,3 +296,32 @@ class FakeGitHub:
         pr = self.add_pr(head, base, draft=draft)
         self.created.append((pr.number, title, body))
         return pr
+
+
+class FakeRepoCreator:
+    """`RepoCreator` that makes bare repos under `root`, so a "GitHub repo" is a real remote."""
+
+    def __init__(self, root: Path, login: str = "me") -> None:
+        self.root = root
+        self.login = login
+        self.repos: dict[tuple[str, str], bool] = {}  # (owner, name) -> private
+        self.created: list[str] = []
+
+    def _bare(self, owner: str, name: str) -> Path:
+        return self.root / f"{owner}-{name}.git"
+
+    def default_owner(self) -> str:
+        return self.login
+
+    def repo_exists(self, owner: str, name: str) -> bool:
+        return (owner, name) in self.repos
+
+    def clone_url(self, owner: str, name: str) -> str:
+        return str(self._bare(owner, name))
+
+    def create_repo(self, owner: str, name: str, *, private: bool) -> str:
+        self.root.mkdir(parents=True, exist_ok=True)
+        git.run(["init", "-q", "--bare", "-b", "main", str(self._bare(owner, name))], self.root)
+        self.repos[(owner, name)] = private
+        self.created.append(f"{owner}/{name}")
+        return self.clone_url(owner, name)

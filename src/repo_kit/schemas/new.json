@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "rk/1/new",
+  "title": "result of rk new",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "owner",
+    "name",
+    "starter",
+    "path",
+    "url",
+    "pr",
+    "configured",
+    "next_steps"
+  ],
+  "properties": {
+    "owner": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "starter": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    },
+    "url": {
+      "type": "string"
+    },
+    "pr": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "configured": {
+      "type": "boolean"
+    },
+    "next_steps": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

@@ -388,3 +388,22 @@ def test_api_failure_carries_the_body(client, monkeypatch):
     FakeGh(monkeypatch, gh_failed(json.dumps(body)))
     with pytest.raises(GitHubError, match="Actor 5058502 is invalid"):
         client.create_ruleset({"name": "repo-kit: dev"})
+
+
+def test_the_repo_creator_asks_gh_to_make_an_empty_private_repo(monkeypatch):
+    from repo_kit.github import GhCliRepoCreator
+
+    gh = FakeGh(
+        monkeypatch,
+        {"login": "me"},
+        failure("gh: Not Found (HTTP 404)"),
+        subprocess.CompletedProcess([], 0, "", ""),
+    )
+    creator = GhCliRepoCreator()
+
+    assert creator.default_owner() == "me"
+    assert creator.repo_exists("me", "tool") is False
+    url = creator.create_repo("me", "tool", private=True)
+
+    assert url == "https://github.com/me/tool.git"
+    assert gh.calls == [["user"], ["repos/me/tool"], ["repo", "create", "me/tool", "--private"]]

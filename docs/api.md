@@ -32,6 +32,7 @@ exit-code contract. Nothing needs scraping from text.
 | `rk check commit-msg <file> --json` | [check-commit-msg.json](../src/repo_kit/schemas/check-commit-msg.json) |
 | `rk check pr-title <title> --json` | [check-pr-title.json](../src/repo_kit/schemas/check-pr-title.json) |
 | `rk check pre-commit --json` | [check-pre-commit.json](../src/repo_kit/schemas/check-pre-commit.json) |
+| `rk new <name> --starter <kind> --json` | [new.json](../src/repo_kit/schemas/new.json) |
 
 `wt start`'s `result` has `branch`, `task` (the id when started with `--task`, else null), `path`, `base` and
 `start_point`, plus `existed` (true when `--if-missing` returned
@@ -140,6 +141,8 @@ The same codes apply without `--json`, where the message goes to stderr.
 | `bad_commit_header` | `check commits`, `check commit-msg` | |
 | `bad_pr_title` | `check pr-title` | |
 | `repo_failed` | `fleet doctor`, `fleet sync`, `fleet upgrade`: one per repo whose row is FAIL | |
+| `repo_exists`, `dest_not_empty` | `new` | pick another name or folder |
+| `uv_missing` | `new` (exit 3) | |
 | `repo_unusable` | `fleet list` (one per repo that isn't its checkout) | |
 | `git_missing`, `gh_missing`, `bash_missing`, `fetch_failed`, `remote_unreachable` | any (exit 3) | |
 | `refused` | a refusal that has no code of its own yet | |
