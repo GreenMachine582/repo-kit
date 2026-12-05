@@ -10,7 +10,7 @@
 | `rk configure [--dry-run] [--replace-key]` | Enrol the repo for `gth-pr-bot` and `gth-release-bot`: create the update-prs labels, create each App's branch-locked environment, and set its Client ID variable, private key (in that environment) and key fingerprint variable from the encrypted credentials file ([github-app.md](github-app.md#enrolling-a-repo)). `github apply` joins it in Phase 1D |
 | `rk bootstrap` | `install` + `configure` + `doctor`. It decrypts the Apps' credentials first, so a machine that can't enrol the repo stops before anything is written. The `doctor` report ends the run |
 | `rk secrets init / set-app / add-recipient / rotate / recipients / remove-recipient / show` | Set up and maintain the sops + age encrypted credentials file `configure` reads ([github-app.md](github-app.md#credentials-sops--age)) |
-| `rk upgrade [vX.Y.Z]` | Move `version` to this rk's release and re-render with the `sync` planner. Templates new in the release are added. Migration notes and `github diff` arrive in Phase 1D. The steps are [below](#upgrade-step-by-step) |
+| `rk upgrade [vX.Y.Z\|--latest]` | Install that release with uv if needed, then move `version` to it and re-render with the `sync` planner. Templates new in the release are added. Migration notes and `github diff` arrive in Phase 1D. The steps are [below](#upgrade-step-by-step) |
 | `rk fleet doctor / sync --check / configure / upgrade` | The same across every repo in `[fleet.repos]`, one row each ([fleet.md](fleet.md)) |
 | `rk doctor` | Read-only health check. The checks are [below](#doctor) |
 | `rk status [--json]` | The repo at a glance: its worktrees and PRs, doctor's result and the pin. [Below](#status) |
@@ -51,12 +51,24 @@ written.
 
 ## `upgrade`, step by step
 
-Templates ship inside rk, so rk can only upgrade **to its own release**: install rk X.Y.Z first (`uv tool install
-git+https://github.com/GreenMachine582/repo-kit@vX.Y.Z`), then run `rk upgrade`. Like `install`, it commits nothing.
+Templates ship inside rk, so only the rk of a release can upgrade a repo **to that release**. `rk upgrade vX.Y.Z` (or
+`rk upgrade --latest`) is one step: when the running rk isn't that release, it runs `uv tool install --force
+git+https://github.com/GreenMachine582/repo-kit@vX.Y.Z`, then runs the installed rk's `upgrade` by its absolute path
+(from `uv tool dir --bin`), never the first `rk` on PATH, which an activated venv can shadow. Like `install`, it commits
+nothing. The install is listed under `Changed:` (and in `--json`'s `changed`), and `--json` is the one document of the
+rk that did the upgrade.
 
-1. **Target.** No argument means this rk's version. `vX.Y.Z` and `X.Y.Z` are both accepted, and must equal the running
-   rk's version. An unreleased rk (`0.0.0`) accepts any explicit target, and needs one; it warns that its templates
-   may differ from that release. A target below the current pin (a downgrade) is refused.
+- It **refuses to replace an editable or source install** of rk (`direct_url.json`'s `dir_info`), such as a dev checkout's
+  venv, and says to install the release with uv and run that rk instead.
+- It, `rk fleet upgrade` and `rk doctor` **warn when the rk on PATH isn't uv's**, naming both paths.
+- Unattended (`RK_UNATTENDED`), it needs an explicit version: not `--latest`, and not the running rk's own.
+- `rk fleet upgrade vX.Y.Z|--latest` installs once, then runs the fleet upgrade with the installed rk.
+- It needs `uv` on PATH (and `gh` for `--latest`). With no `uv`, install the release by hand as before.
+
+1. **Target.** No argument means this rk's version. `vX.Y.Z` and `X.Y.Z` are both accepted. A target other than the
+   running rk's installs that rk first (above). An unreleased rk (`0.0.0`) accepts any explicit target, installs
+   nothing, and needs one; it warns that its templates may differ from that release. A target below the current pin
+   (a downgrade) is refused.
 2. **Checks, before any write.** The sync is planned with the new pin. A managed file with local edits stops here,
    with its diff, and nothing is written. The per-file table shows `.repo-kit.toml` as `updated` when the pin will
    move, though the sync itself never touches that seeded file. `.repo-kit.toml` must hold exactly one top-level `version = "…"` line.
@@ -69,6 +81,9 @@ git+https://github.com/GreenMachine582/repo-kit@vX.Y.Z`), then run `rk upgrade`.
    since a release may change the rulesets or repo settings. Templates renamed or removed in the release are
    deleted, stripped or dropped from the lock by the sync, and listed under `Changed:`
    ([rules](shared-files.md#removed-and-renamed-templates)). A hand-edited managed file refuses the sync.
+6. **The lock is never trimmed by an older rk.** If `.repo-kit.lock` records a file from a template layer this rk
+   doesn't have (a lock written by a newer rk, such as `extras/tasks`), `rk sync` and `rk upgrade` refuse before writing
+   instead of dropping the entry. Any run that rewrites the lock lists `wrote .repo-kit.lock` under `Changed:`.
 
 Running it again at the same pin prints "already at X.Y.Z" and changes nothing.
 
@@ -122,6 +137,7 @@ If doctor can't start (not a git repo, no `origin`), the envelope has `ok` false
 | Credentials file | WARN: `secrets_file` is unset or missing, this machine can't decrypt it, or the Client ID or key of an App this repo uses is missing (`rk secrets …`; gth-pr-bot isn't needed when update-prs is disabled), and the Client ID and key comparisons below are skipped. Also WARN when a sync conflict copy such as `secrets.sops-DESKTOP-AB12.json` sits beside the file: merge the two and delete the copy ([github-app.md](github-app.md#conflict-copies)) |
 | Managed files | FAIL: a file is missing, differs from the render, was edited by hand, or the lock is stale: the same test as `rk sync --check`. WARN: a lock entry is no longer a template |
 | App key age | WARN: an App's key was stored (`rk secrets set-app`) more than `key_max_age_days` ago (365 by default; [configuration.md](configuration.md#user-config-configrepo-kitconfigtoml)): rotate it ([github-app.md](github-app.md#rotating-a-key)). SKIP, never FAIL, when no date is recorded (an entry stored by an older rk): `set-app` again starts the clock. JSON id `key-age` |
+| rk on PATH | WARN: the first `rk` on PATH isn't the one `uv tool install` put in `uv tool dir --bin`, such as an activated venv shadowing it; the detail names both paths. JSON id `rk-path`. Skipped when there is no uv or no uv-installed rk |
 | Overrides | WARN: each `unmanaged` file. A file that is a reusable workflow (it has a `workflow_call:` trigger) is OK instead: a caller never is one, so the override can only be repo-kit's own, where the callers' paths are the workflows themselves |
 | Plugin | WARN: `.claude/settings.json` lacks the repo-kit marketplace or plugin (`rk install`) |
 | Base branch | FAIL: origin has no profile base branch (`rk install`) |

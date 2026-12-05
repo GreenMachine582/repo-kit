@@ -10,7 +10,7 @@
 | `rk fleet doctor` | `rk doctor` in each repo, one row each | Nothing |
 | `rk fleet sync --check` | `rk sync --check` in each repo: which shared files differ, or that the pin trails this rk | Nothing |
 | `rk fleet configure [--dry-run] [--replace-key]` | `rk configure` in each repo, asking `Configure <repo>? [y/N]` before each one | GitHub (labels, variables, key secrets), as `rk configure` does |
-| `rk fleet upgrade [--apply]` | A dry run by default; with `--apply`, one `rk upgrade` PR per repo | A branch and a PR per repo |
+| `rk fleet upgrade [vX.Y.Z\|--latest] [--apply]` | Installs that release with uv once if this rk isn't it ([adoption.md](adoption.md#upgrade-step-by-step)). A dry run by default; with `--apply`, one `rk upgrade` PR per repo | A branch and a PR per repo |
 
 `rk fleet list --json` prints the registry as an `rk/1` document ([docs/api.md](api.md)): each repo's `slug`, `path`,
 `status` and `detail`.
