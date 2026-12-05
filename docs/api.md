@@ -117,6 +117,8 @@ The same codes apply without `--json`, where the message goes to stderr.
 | `usage` | `wt start`, from the library, when a branch and a task are both given or neither. On the command line it is a usage error (exit 2) |
 | `shipped_not_marked`, `path_missing`, `depends_on_dropped`, `stale_task`, `idle_claim`, `prune_after_release` | `tasks *`, as warnings in `result.warnings`, never in `errors` |
 | `release_due` | `tasks check` only, as a warning in `result.warnings` |
+| `repo_exists`, `dest_not_empty` | `new` | pick another name or folder |
+| `uv_missing` | `new` (exit 3) | |
 | `repo_unusable` | `fleet list` (one per repo that isn't its checkout) | |
 | `git_missing`, `gh_missing`, `bash_missing`, `fetch_failed`, `remote_unreachable` | any (exit 3) | |
 | `refused` | a refusal that has no code of its own yet | |

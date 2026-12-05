@@ -24,7 +24,33 @@ and returns the files it wrote. It uses `rk sync`'s placeholder rules ([shared-f
 | `${package}` | The import name: `name` with `-` replaced by `_` | `my_tool` |
 
 Both are filled in file contents and in path segments (`src/${package}/`). GitHub Actions `${{ ... }}`, `$VAR` and
-`${UPPER}` are left as written. There is no command yet: `rk new` is planned (see [TODO.md](../TODO.md)).
+`${UPPER}` are left as written. `rk new` is the command that uses it ([below](#rk-new)).
+
+## `rk new`
+
+`rk new <name> --starter <kind> [--owner <account>] [--public] [--into <folder>] [--json]` makes a new repo at
+`<folder>/<name>` (default: the current folder) and ends with the list of what changed. The repo is private unless
+`--public`, and under your own account unless `--owner` says otherwise. GitHub calls go through `github.py`
+(`RepoCreator`, and the repo's own client), so tests swap in fakes and never touch a real repo.
+
+1. **Checks.** The name and the starter are validated before anything is made.
+2. **Folder.** The starter is rendered into `<folder>/<name>`, which must be missing or empty, and `git init -b main`
+   runs there. A folder that is already a checkout of this repo is carried on from.
+3. **GitHub repo.** Created empty. If it already exists and the folder has no checkout of it, rk refuses
+   (`repo_exists`) instead of using someone else's repo.
+4. **First commit.** `uv lock`, then one commit on `main`, pushed. Needs `uv` on the PATH (`uv_missing`, exit 3).
+5. **repo-kit.** On `chore/adopt-repo-kit`, rk runs `install`, which creates `dev` from `main`, seeds `.repo-kit.toml`,
+   `tasks.toml` and the `TODO.md` block ([adoption.md](adoption.md#install-step-by-step)), and syncs the shared files.
+   With a person at the keyboard it runs `bootstrap` instead, which also enrols the Apps. Unattended it can't:
+   `configure` handles credentials, so `next_steps` lists `rk configure`.
+6. **First PR.** The result is committed and pushed, and a PR into `dev` is opened, so the starter's `ci.yml` and
+   `pr-checks` run on it.
+
+Every step looks at what is already there, so after a crash or a second run it does only what is missing; a clean second
+run changes nothing. rk never forces a push. **`rk github apply` stays with you**: the last of `next_steps` names it.
+
+With `--json` the document is `command: "new"`, with `owner`, `name`, `starter`, `path`, `url`, `pr`, `configured` and
+`next_steps` in `result`. `RK_UNATTENDED` works: `rk new` is not person-only.
 
 ## What is not in a starter
 
