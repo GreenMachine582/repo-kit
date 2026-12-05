@@ -1,0 +1,5 @@
+# Opt-in layer: a repo whose `.repo-kit.toml` has a `[tasks]` table. See docs/tasks.md.
+
+# Seeded once by `rk install`, which then renders the block in TODO.md. Never touched again.
+[files."tasks.toml"]
+mode = "seeded"

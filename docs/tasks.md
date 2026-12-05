@@ -212,6 +212,9 @@ It writes **only a block**, between `<!-- >>> repo-kit: tasks -->` and `<!-- <<<
   compares the staged task file with the staged render file, and refuses with `render_out_of_sync`, naming
   `rk tasks render` and the `git add` to follow it ([checks-and-release.md](checks-and-release.md#the-hooks)).
 
+`rk install` seeds a first `tasks.toml` (one placeholder task, and a header that states the lifecycle) and the
+`TODO.md` block when the repo has none ([adoption.md](adoption.md#install-step-by-step)).
+
 Workers leave `tasks.toml` and the rendered file alone. The lead edits `tasks.toml` after merges and runs
 `rk tasks render` ([Lifecycle](#lifecycle)).
 

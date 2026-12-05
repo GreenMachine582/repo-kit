@@ -8,3 +8,7 @@ profile = "${profile}"
 [project]
 name = "${project_name}"
 release_type = "${release_type}"
+
+[tasks]
+# Open work lives in tasks.toml; TODO.md holds its generated view (docs/tasks.md).
+render = "TODO.md"
