@@ -2,9 +2,19 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
-from repo_kit.checks import TYPES, check_header, check_pr_title, header_of, parse_header
+from repo_kit.checks import (
+    TYPES,
+    check_header,
+    check_pr_title,
+    check_zizmor_suppressions,
+    header_of,
+    parse_header,
+    run_zizmor_reasons,
+)
 
 
 @pytest.mark.parametrize("kind", TYPES)
@@ -111,3 +121,70 @@ def test_the_conventional_rule_requires_a_conventional_title():
     problem = check_pr_title("Add x", "conventional")
     assert problem is not None
     assert problem.startswith("the PR title must be a conventional commit")
+
+
+def wf(*lines: str) -> dict[str, str]:
+    return {".github/workflows/a.yml": "\n".join(lines)}
+
+
+def test_zizmor_ignore_with_a_reason_passes():
+    ok = wf("on: # zizmor: ignore[dangerous-triggers] -- nothing from the trigger run reaches this")
+    assert check_zizmor_suppressions(ok) == []
+    many = wf("uses: x # zizmor: ignore[a,b] -- both are fine here")
+    assert check_zizmor_suppressions(many) == []
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "on: # zizmor: ignore[dangerous-triggers]",
+        "on: # zizmor: ignore[dangerous-triggers] because",
+        "on: # zizmor: ignore[dangerous-triggers] --",
+        "on: # zizmor: ignore[dangerous-triggers]   ",
+    ],
+)
+def test_zizmor_ignore_without_a_reason_fails(line):
+    [problem] = check_zizmor_suppressions(wf("name: a", line))
+    assert problem.startswith(".github/workflows/a.yml:2:")
+    assert "reason" in problem
+
+
+@pytest.mark.parametrize("line", ["on: # zizmor: ignore -- why", "on: # zizmor: ignore[] -- why"])
+def test_zizmor_ignore_must_name_a_rule(line):
+    [problem] = check_zizmor_suppressions(wf(line))
+    assert "name the rule" in problem
+
+
+def test_a_zizmor_config_may_not_disable_an_audit():
+    config = "rules:\n  unpinned-uses:\n    config:\n      policies:\n        '*': ref-pin\n"
+    assert check_zizmor_suppressions({}, config) == []
+    off = "rules:\n  template-injection:\n    disable: true\n"
+    [problem] = check_zizmor_suppressions({}, off)
+    assert ".github/zizmor.yml:3:" in problem
+    assert check_zizmor_suppressions({}, "rules:\n  x:\n    disable: false\n") == []
+    assert check_zizmor_suppressions({}, "rules:\n  x:\n    # disable: true\n") == []
+
+
+def test_run_zizmor_reasons_scans_the_workflows_folder(tmp_path):
+    import subprocess
+
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    folder = tmp_path / ".github" / "workflows"
+    folder.mkdir(parents=True)
+    (folder / "ok.yml").write_text("on: # zizmor: ignore[r] -- fine\n", encoding="utf-8")
+    out: list[str] = []
+    assert run_zizmor_reasons(tmp_path, say=out.append) == 0
+    (folder / "bad.yaml").write_text("on: # zizmor: ignore[r]\n", encoding="utf-8")
+    found: dict[str, object] = {}
+    assert run_zizmor_reasons(tmp_path, say=out.append, found=found) == 1
+    assert found["files"] == 2
+    assert "bad.yaml:1" in out[-1]
+
+
+def test_repo_kits_own_suppressions_all_give_reasons():
+    root = Path(__file__).parents[2]
+    workflows = {
+        p.relative_to(root).as_posix(): p.read_text(encoding="utf-8")
+        for p in (root / ".github" / "workflows").glob("*.yml")
+    }
+    assert check_zizmor_suppressions(workflows) == []

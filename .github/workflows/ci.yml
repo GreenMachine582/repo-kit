@@ -138,7 +138,7 @@ jobs:
         with:
           node-version: "22"
       # An exact version, installed only to run `claude plugin validate`; there is no lockfile to use.
-      - run: npm install --global @anthropic-ai/claude-code@2.1.319 # zizmor: ignore[adhoc-packages]
+      - run: npm install --global @anthropic-ai/claude-code@2.1.319 # zizmor: ignore[adhoc-packages] -- exact version, only to validate the plugin; no lockfile exists
       - name: Validate the marketplace and the plugin (manifest and skills)
         run: |
           claude plugin validate .
