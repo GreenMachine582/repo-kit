@@ -105,7 +105,7 @@ Re-running `rk install --hooks` adds a hook that an older rk didn't write.
 
 Checks from a reusable workflow report as `<caller job> / <called job>`, such as `pr-checks / commits`. Because rk
 generates both the caller workflow and the rulesets, the required-check names always match. Required checks are
-`pr-checks / commits`, `pr-checks / pr-title`, `pr-checks / managed-files`, `pr-checks / zizmor`, plus `pr-checks / tasks` when
+`pr-checks / commits`, `pr-checks / pr-title`, `pr-checks / managed-files`, plus `pr-checks / zizmor` from a pin of 0.7.0 or later ([rulesets.md](rulesets.md)), plus `pr-checks / tasks` when
 `.repo-kit.toml` has a `[tasks]` table, plus whatever `[checks].required` lists from the repo's own CI. The `tasks` job
 runs in every caller either way, and passes when there is no task file, so callers need no new input.
 

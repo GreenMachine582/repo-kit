@@ -46,7 +46,9 @@ def adopted(clone, github, user_config, tmp_path):
     work = clone("work")
     setup = FakeRepoSetup()
     # Applied by hand until `rk github apply` exists; the seeded config keeps every ruleset default.
-    setup.ruleset_list = [{**r, "id": i} for i, r in enumerate(rulesets.build(RepoConfig()), 1)]
+    setup.ruleset_list = [
+        {**r, "id": i} for i, r in enumerate(rulesets.build(RepoConfig(version="1.4.0")), 1)
+    ]
     setup.settings = settings.build(RepoConfig())
     said: list[str] = []
     bootstrap.bootstrap(

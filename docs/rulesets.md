@@ -22,8 +22,10 @@ Rulesets are built in `rulesets.py` and settings in `settings.py`, as Python dic
 | Admin role | Pull requests only: the logged emergency merge | Pull requests only | None: nobody moves or deletes a `v*` tag |
 | `[release].app` (`[release].app_id`) | Always, when `[release].back_merge` is set: the back-merge after a release ([checks-and-release.md](checks-and-release.md#releaseyml)) | None | Always: it creates the tags |
 
-Required checks are `pr-checks / commits`, `pr-checks / pr-title`, `pr-checks / managed-files` and
-`pr-checks / zizmor`, then
+Required checks are `pr-checks / commits`, `pr-checks / pr-title` and `pr-checks / managed-files`, then
+`pr-checks / zizmor` only when `.repo-kit.toml`'s `version` is 0.7.0 or later, the first repo-kit whose `pr-checks`
+has the job (a caller pinned to an older one never reports it, and a required check that never reports blocks every
+merge, so `rk github apply` adds it after `rk upgrade`), then
 `pr-checks / tasks` only when `.repo-kit.toml` has a `[tasks]` table (a repo without one sees no drift), then
 `[checks].required` ([checks-and-release.md](checks-and-release.md#check-names-and-rulesets-stay-in-step)). Each is
 pinned to the GitHub Actions App (`integration_id` 15368), so a status posted by anything else doesn't count.
@@ -71,7 +73,7 @@ repo settings: drifted
 repo-kit: dev: drifted
   rule required_status_checks: checks:
     - test (ubuntu-latest) (app any)
-    + pr-checks / commits (app 15368), pr-checks / managed-files (app 15368), pr-checks / pr-title (app 15368), pr-checks / zizmor (app 15368)
+    + pr-checks / commits (app 15368), pr-checks / managed-files (app 15368), pr-checks / pr-title (app 15368)
 repo-kit: main: missing (would be created)
 repo-kit: tags: matches
 Left alone (not rk's): release tags
