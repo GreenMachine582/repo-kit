@@ -55,7 +55,7 @@ in code. No Jinja and no extra dependency.
 repo-kit/
 ├── .github/workflows/
 │   ├── update-prs.yml            # reusable: keep PRs current                       (Phase 1B)
-│   ├── pr-checks.yml             # reusable: commits, pr-title, managed-files drift (Phase 1D)
+│   ├── pr-checks.yml             # reusable: commits, pr-title, managed-files drift, zizmor (Phase 1D)
 │   ├── release.yml               # reusable: release-please + back-merge            (Phase 1D)
 │   ├── pr-checks-self.yml        # this repo's own callers, written by hand: the generated
 │   ├── keep-prs-current.yml      #   callers' paths are the reusable workflows here, so

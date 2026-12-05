@@ -43,7 +43,12 @@ def checks_rule(*contexts: str) -> dict:
     }
 
 
-PR_CHECKS = ("pr-checks / commits", "pr-checks / pr-title", "pr-checks / managed-files")
+PR_CHECKS = (
+    "pr-checks / commits",
+    "pr-checks / pr-title",
+    "pr-checks / managed-files",
+    "pr-checks / zizmor",
+)
 
 
 def branch(name: str, bypass: list[dict]) -> dict:
