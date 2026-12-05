@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "rk/1/sync-check",
+  "title": "result of rk sync --check",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "in_sync",
+    "ref_pinned"
+  ],
+  "properties": {
+    "in_sync": {
+      "type": "boolean"
+    },
+    "ref_pinned": {
+      "type": "boolean"
+    }
+  }
+}
