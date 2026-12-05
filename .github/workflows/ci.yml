@@ -58,11 +58,12 @@ jobs:
       - run: mypy
       - run: pytest
 
-  # A broken starter must not ship: a release PR (release-please--* into main) also runs each starter's own checks
-  # (uv sync, ruff, mypy, pytest), which needs uv and the network. Skipped elsewhere, and not a required check.
+  # A broken starter must not ship: PRs into main (the dev-to-main PR and release PRs) and each merge to dev also run
+  # each starter's own checks (uv sync, ruff, mypy, pytest), which needs uv and the network. The same gate as the
+  # Windows job; skipped elsewhere, and not a required check.
   test-starters:
     name: test (starters)
-    if: github.base_ref == 'main' && startsWith(github.head_ref, 'release-please--')
+    if: github.event_name == 'push' || github.base_ref == 'main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
