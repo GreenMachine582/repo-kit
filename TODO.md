@@ -59,9 +59,7 @@ Done when every command MC calls has `--json` on the envelope.
 
 Done when the API is frozen and MC's own repos are managed by rk.
 
-- [ ] **(lead)** rk upgrade <version> installs that rk itself, then upgrades
-- [ ] **(lead)** rk upgrade lists every lock write and never drops unknown entries
-- [ ] **(lead)** Drop repo-kit's own zizmor job once pr-checks / zizmor is required
+- [ ] **(lead)** rk upgrade lists every lock write and never drops a known entry
 - [ ] **(lead)** Phase 4 finished
 - [ ] **(you)** Bootstrap mission-control and claude-handoff, in [fleet.repos]
 

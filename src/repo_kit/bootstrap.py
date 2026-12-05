@@ -33,6 +33,7 @@ from repo_kit.config import (
     load_repo_config,
     load_user_config,
     user_config_path,
+    with_version,
 )
 from repo_kit.credentials import (
     App,
@@ -709,7 +710,7 @@ def upgrade(
 
     ref_sha = resolve_ref(repo_root, version, resolve_sha, say)
     plan = files.plan_sync(
-        repo_root, replace(config, version=version), owner, repo, templates, ref_sha
+        repo_root, with_version(config, version), owner, repo, templates, ref_sha
     )
     say(files.summary(_with_pin_row(plan, version) if new_text != old_text else plan))
     files.raise_if_refused(plan)

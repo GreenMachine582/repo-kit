@@ -284,21 +284,26 @@ def newer_lock(clone, tmp_path, monkeypatch):
     return work, old, new
 
 
-def test_an_older_engine_refuses_a_lock_with_a_layer_it_lacks(newer_lock):
-    """2026-12-05: rk 0.6.0 dropped the seeded tasks.toml entry. Now it refuses, writing nothing."""
+def test_an_older_engine_refuses_a_lock_with_a_layer_it_lacks(newer_lock, monkeypatch):
+    """2026-12-05: an old rk dropped the seeded tasks.toml entry. Now it refuses, writing none."""
     work, old, _new = newer_lock
+    monkeypatch.setattr(repo_kit, "__version__", "0.9.0")  # older than the lock's 1.0.0
     before = snapshot(work)
-    with pytest.raises(SyncError, match=r"layers this rk \(1\.0\.0\) doesn't have.*extras/tasks"):
-        run_sync(work, check=False, changed=[], say=lambda _: None, root=old)
-    with pytest.raises(SyncError, match="extras/tasks"):
-        bootstrap.upgrade(work, "o", "origin", None, changed=[], say=lambda _: None, templates=old)
+    config = RepoConfig(version="1.0.0")
+    with pytest.raises(SyncError, match=r"layers this rk \(0\.9\.0\) doesn't have.*extras/tasks"):
+        files.plan_sync(work, config, "o", "origin", old)
     assert snapshot(work) == before
 
 
-def test_sync_check_also_refuses_an_unknown_layer(newer_lock):
+@pytest.mark.parametrize("engine_version", ["1.0.0", "1.1.0", "0.0.0"])
+def test_a_same_or_newer_engine_treats_an_unknown_layer_as_a_removed_template(
+    newer_lock, monkeypatch, engine_version
+):
+    """A release that deletes a layer must stay upgradable to: no refusal, the removal rules run."""
     work, old, _new = newer_lock
-    with pytest.raises(SyncError, match="extras/tasks"):
-        files.plan_sync(work, RepoConfig(version="1.0.0"), "o", "origin", old)
+    monkeypatch.setattr(repo_kit, "__version__", engine_version)
+    plan = files.plan_sync(work, RepoConfig(version="1.0.0"), "o", "origin", old)
+    assert "tasks.toml" not in plan.lock["files"]  # seeded: the file stays, the entry goes
 
 
 def test_a_run_that_rewrites_the_lock_lists_it_under_changed(newer_lock):
