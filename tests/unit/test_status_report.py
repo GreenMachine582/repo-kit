@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import pytest
@@ -65,9 +64,7 @@ def test_render_says_when_the_pin_trails_and_when_there_are_no_worktrees():
 
 
 def test_json_is_the_same_data():
-    doc = json.loads(status.to_json(report()))
-    assert doc["schema_version"] == 1
-    assert doc["ok"] is True
+    doc = status.result(report())
     assert doc["repo"] == "o/r"
     assert doc["pin"] == {"version": "1.4.0", "rk": "1.4.0", "matches": True}
     stale, gone = doc["worktrees"]
@@ -80,27 +77,18 @@ def test_json_is_the_same_data():
 
 
 def test_json_marks_unknown_prs():
-    doc = json.loads(status.to_json(report(note="PRs unknown: origin is not on GitHub")))
+    doc = status.result(report(note="PRs unknown: origin is not on GitHub"))
     assert all(w["pr_known"] is False for w in doc["worktrees"])
     assert doc["worktrees_note"].startswith("PRs unknown")
 
 
-def test_error_json():
-    assert json.loads(status.error_json("no repo")) == {
-        "schema_version": 1,
-        "ok": False,
-        "error": "no repo",
-    }
-
-
-def test_run_status_exit_codes_and_json_only(monkeypatch):
+def test_run_status_exit_codes(monkeypatch):
     monkeypatch.setattr(status.Context, "load", staticmethod(lambda cwd: object()))
     monkeypatch.setattr(status.doctor, "run_checks", lambda cwd: list(CHECKS))
     monkeypatch.setattr(status, "build", lambda ctx, checks: report(checks))
     said: list[str] = []
-    assert status.run_status(Path(), as_json=True, say=said.append) == 0
+    assert status.run_status(Path(), say=said.append) == 0
     assert len(said) == 1
-    assert json.loads(said[0])["ok"] is True
 
     failing = [Check(Status.FAIL, "x", id="x")]
     monkeypatch.setattr(status.doctor, "run_checks", lambda cwd: failing)
@@ -110,8 +98,5 @@ def test_run_status_exit_codes_and_json_only(monkeypatch):
         raise RkError("not a git repository")
 
     monkeypatch.setattr(status.Context, "load", staticmethod(boom))
-    said.clear()
-    assert status.run_status(Path(), as_json=True, say=said.append) == 1
-    assert json.loads(said[0])["error"] == "not a git repository"
     with pytest.raises(RkError):
         status.run_status(Path(), say=said.append)
