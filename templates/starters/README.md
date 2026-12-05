@@ -1,7 +1,7 @@
 # Repo starters
 
 Small, complete projects a new repo begins from. Each passes its own lint, type and test checks once rendered.
-`repo_kit.starters.render_starter(kind, dest, name=...)` renders one; `rk new` (planned) will use it. See
+`repo_kit.starters.render_starter(kind, dest, name=...)` renders one; `rk new` uses it. See
 [docs/starters.md](../../docs/starters.md).
 
 | Starter | For |
