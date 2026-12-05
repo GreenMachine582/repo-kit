@@ -149,20 +149,12 @@ acceptance = [
 # --- 1.0 -------------------------------------------------------------------------------------
 
 [[tasks]]
-id = "zizmor-in-consumers"
-title = "zizmor in consumers (moved from Future)"
-type = "ci"
-phase = "v1-0"
-owner = "lead"
-status = "done"
-acceptance = ["Consumer repos run zizmor on their workflows through repo-kit"]
-
-[[tasks]]
 id = "upgrade-installs-engine"
 title = "rk upgrade <version> installs that rk itself, then upgrades"
 type = "feat"
 phase = "v1-0"
 owner = "lead"
+status = "done"
 priority = 1
 size = "m"
 summary = """
@@ -181,20 +173,23 @@ acceptance = [
 
 [[tasks]]
 id = "upgrade-reports-lock-writes"
-title = "rk upgrade lists every lock write and never drops unknown entries"
+title = "rk upgrade lists every lock write and never drops a known entry"
 type = "fix"
 phase = "v1-0"
 owner = "lead"
 priority = 1
 size = "s"
 summary = """
-On 2026-12-05 `rk upgrade` in repo-kit with an older engine printed "Changed: nothing" but rewrote .repo-kit.lock:
-it dropped the seeded `tasks.toml` entry (extras/tasks) and added `ref_sha`/`ref_sha_version`.
+Reproduced twice on 2026-12-05, the second time with #111 in: `rk upgrade` in repo-kit's own checkout, at the same
+version (0.7.0, editable venv), printed "already at 0.7.0 ... Changed: nothing" but rewrote .repo-kit.lock. It dropped
+the seeded `tasks.toml` entry (extras/tasks, which exists in that build) and added `ref_sha`/`ref_sha_version`, though
+every caller in repo-kit is unmanaged. #111's version-gated layer refusal is on its branch (8d4bbbb), not on dev.
 """
 acceptance = [
-  "A run that rewrites .repo-kit.lock lists it under Changed",
-  "An engine that doesn't know a lock entry's layer refuses before writing, instead of dropping the entry",
-  "A scenario test reproduces the 2026-12-05 diff and now fails safe",
+  "A test with repo-kit's own .repo-kit.toml and lock fails on dev: same-version rk upgrade changes nothing",
+  "extras/tasks stays in the layer set on that path, and no ref_sha is written when lacks_ref_pin says no need",
+  "Any run that rewrites .repo-kit.lock lists it under Changed",
+  "require_known_layers refuses only when the engine is older than the lock or pin (#111's follow-up commits)",
 ]
 
 [[tasks]]
@@ -203,8 +198,8 @@ title = "Drop repo-kit's own zizmor job once pr-checks / zizmor is required"
 type = "ci"
 phase = "v1-0"
 owner = "lead"
+status = "done"
 size = "s"
-depends_on = ["zizmor-in-consumers"]
 summary = """
 #104 kept the old `zizmor` job in ci.yml and in [checks].required, so no PR is blocked until you run
 `rk github apply` on repo-kit, which swaps the required check to `pr-checks / zizmor`. Start this only after that.
