@@ -47,17 +47,14 @@ Done when `rk fleet doctor` is all OK from the MC container.
 
 - [ ] **(lead)** Phase 2 finished
 - [ ] **(you)** Run rk fleet doctor from the MC container: 0.6's exit test (blocked: the MC container doesn't exist yet)
-- [ ] **(lead)** docs/containers.md: the MC image must install the repo-kit plugin
 
 ## 1.0: rk as the agent API, 0.7
 
 Done when every command MC calls has `--json` on the envelope.
 
-- [ ] **(lead)** Plugin next-task and open-pr skills, with a [plugin] table
-- [ ] **(lead)** doctor warns when the repo-kit plugin is enabled but not installed
 - [ ] **(lead)** A wt publish spike through the Git Data API (blocked: waits for a scratch repo with gth-release-bot installed (you))
 - [ ] **(lead)** rk wt publish: re-create local commits through the Git Data API
-- [ ] **(lead)** --json on the remaining commands; doctor and status on the envelope
+- [ ] **(you)** Release 0.7: --json, plugin skills, rk new, zizmor, coverage floor
 
 ## Repo creation: `rk new` and adopt
 
@@ -67,9 +64,7 @@ MC's factory works through repos that come ready. The starters and their rendere
 
 Done when `rk new` makes a bootstrapped repo from a starter, with a first `tasks.toml`.
 
-- [ ] **(lead)** rk install seeds a first tasks.toml and the TODO.md block
 - [ ] **(lead)** rk new: a new GitHub repo from a starter, bootstrapped
-- [ ] **(lead)** CI runs each starter's own checks on release PRs
 
 ## 1.0: rk as the agent API, 1.0
 
@@ -78,7 +73,9 @@ Done when the API is frozen and MC's own repos are managed by rk.
 - [ ] **(lead)** Deprecation policy, and docs/api.md frozen
 - [ ] **(lead)** architecture.md section: Consumers: Mission Control
 - [ ] **(lead)** Coverage floor, and a no-shell-string test
-- [ ] **(lead)** zizmor in consumers (moved from Future)
+- [ ] **(lead)** zizmor suppressions carry a reason; no whole-audit disables
+- [ ] **(lead)** pr-checks installs zizmor with pinned hashes
+- [ ] **(lead)** Drop repo-kit's own zizmor job once pr-checks / zizmor is required
 - [ ] **(lead)** Phase 4 finished
 - [ ] **(you)** Bootstrap mission-control and claude-handoff, in [fleet.repos]
 
@@ -96,6 +93,8 @@ Registered, not planned. Each is picked up on its own, after Phase 4, unless pul
 - **(lead)** Private-branch rebase in wt sync
 - **(lead)** Deterministic conflict handling
 - **(lead)** AI-assisted conflict resolution
+- **(lead)** zizmor also scans .github/actions
+- **(lead)** pip-audit in the Python starters' CI
 - **(lead)** More managed files as patterns repeat
 <!-- <<< repo-kit: tasks -->
 
