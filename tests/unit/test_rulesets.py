@@ -15,7 +15,16 @@ from repo_kit.config import (
     RulesetsConfig,
     parse_repo_config,
 )
-from repo_kit.rulesets import TASKS_CHECK, State, build, canonical, diff, render
+from repo_kit.rulesets import (
+    TASKS_CHECK,
+    ZIZMOR_CHECK,
+    State,
+    build,
+    canonical,
+    diff,
+    has_zizmor_job,
+    render,
+)
 
 ADMIN = {"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "pull_request"}
 RELEASE_APP = {"actor_id": 5058502, "actor_type": "Integration", "bypass_mode": "always"}
@@ -256,3 +265,26 @@ def test_render_shows_live_and_wanted():
         "repo-kit: main: missing (would be created)",
         "repo-kit: tags: matches",
     ]
+
+
+@pytest.mark.parametrize(
+    ("version", "required"),
+    [
+        ("", False),
+        ("0.6.0", False),
+        ("0.6.9", False),
+        ("0.7.0", True),
+        ("v0.7.1", True),
+        ("1.0.0", True),
+    ],
+)
+def test_has_zizmor_job(version, required):
+    assert has_zizmor_job(version) is required
+
+
+def test_the_zizmor_check_is_required_only_from_the_version_that_ships_it():
+    for version, required in (("0.6.0", False), ("0.7.0", True)):
+        config = RepoConfig(version=version, checks=ChecksConfig(required=("test",)))
+        for ruleset in build(config)[:2]:
+            expected = (*PR_CHECKS, ZIZMOR_CHECK, "test") if required else (*PR_CHECKS, "test")
+            assert checks_rule(*expected) in ruleset["rules"]

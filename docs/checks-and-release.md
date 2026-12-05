@@ -6,13 +6,14 @@ Two reusable workflows. Each consumer holds only a generated caller pinned to `@
 
 ## `pr-checks.yml`
 
-Replaces GTH's `commits` check. Four jobs:
+Replaces GTH's `commits` check. Five jobs:
 
 | Job | Checks |
 |---|---|
 | `commits` | Every commit in the PR is conventional, with a header of at most `commit_header_max`. Merge commits (including bot merges and **Update branch**) are skipped |
-| `pr-title` | `not-conventional`: the title must not parse as a conventional commit (stops duplicate changelog lines with merge commits). `conventional`: the title must parse (for squash repos). Release PRs (`release: …`, `chore(main): release …`) and Dependabot's PRs are allowed |
+| `pr-title` | Also runs `rk check zizmor-reasons` (see [zizmor in consumers](#zizmor-in-consumers)). `not-conventional`: the title must not parse as a conventional commit (stops duplicate changelog lines with merge commits). `conventional`: the title must parse (for squash repos). Release PRs (`release: …`, `chore(main): release …`) and Dependabot's PRs are allowed |
 | `managed-files` | `rk sync --check` passes |
+| `zizmor` | `zizmor --offline .github/workflows` finds nothing in the repo's own workflows (pinned `zizmor==1.32.0` by hash). Silence a finding on its own line, with a reason ([below](#zizmor-in-consumers)) |
 | `tasks` | The task file is valid and its `[tasks].render` file is in sync ([tasks.md](tasks.md)). Passes with "no task file" when the repo has none |
 
 Every repo gets this caller, managed by `rk sync` (`.github/workflows/pr-checks.yml`):
@@ -36,8 +37,9 @@ its own `repo_kit/` folder and pass its own checks. `tests/unit/test_workflows.p
 | Job | Checks out | Runs |
 |---|---|---|
 | `commits` | The PR head, with every branch | `rk check commits origin/<base>..<head>`, where `<base>` is the PR's live base (`dev`, or the parent of a chained PR) |
-| `pr-title` | The merge ref, for `[checks].pr_title` | `rk check pr-title "<title>" --author "<login>"`. The title and the PR author's login reach the step through `env`, never inline |
+| `pr-title` | The merge ref, for `[checks].pr_title` and the workflows | `rk check zizmor-reasons`, then `rk check pr-title "<title>" --author "<login>"`. The title and the PR author's login reach the step through `env`, never inline |
 | `managed-files` | The merge ref: what lands if the PR merges | `rk sync --check` |
+| `zizmor` | The merge ref, the consumer only | `zizmor --offline .github/workflows`, no token |
 | `tasks` | The merge ref | `rk tasks check --offline`, then `rk tasks render --check`. A `shipped` warning doesn't fail it |
 
 | Input | Default | |
@@ -99,11 +101,27 @@ the clone are covered. Each skips its check with a warning if `rk` isn't on `PAT
 
 Re-running `rk install --hooks` adds a hook that an older rk didn't write.
 
+### zizmor in consumers
+
+`pr-checks / zizmor` audits the repo's own `.github/workflows/*.yml` and nothing else: offline (no token, so the
+audits that need GitHub's API don't run), and not composite actions or other folders.
+
+- **Suppress one finding, on its line, with a reason:** `# zizmor: ignore[rule] -- why`. zizmor honours the comment
+  with text after the rule list. `rk check zizmor-reasons` (a step of the `pr-title` job, so the zizmor job stays
+  free of rk) fails on an ignore with no `-- why`, or no rule at all.
+- **No global disables:** `rk check zizmor-reasons` also fails on a `.github/zizmor.yml` with `disable: true`, because
+  it hides every later finding of that audit. Config that tunes an audit (such as `unpinned-uses` policies) is fine.
+- **Installed by hash.** The job runs `pip install --require-hashes --only-binary :all:` with the sha256 of the
+  `manylinux_2_28_x86_64` wheel (what `ubuntu-latest` installs). Dependabot doesn't track it, so bump by hand: get
+  the new version's hashes from `https://pypi.org/pypi/zizmor/<version>/json` (`urls[].digests.sha256`, the
+  `manylinux_2_28_x86_64` wheel), then change the version in the step name and the pin together with `ZIZMOR_SHA256`
+  in the `zizmor` job of `.github/workflows/pr-checks.yml`. repo-kit's own `ci.yml` pins the version too.
+
 ### Check names and rulesets stay in step
 
 Checks from a reusable workflow report as `<caller job> / <called job>`, such as `pr-checks / commits`. Because rk
 generates both the caller workflow and the rulesets, the required-check names always match. Required checks are
-`pr-checks / commits`, `pr-checks / pr-title`, `pr-checks / managed-files`, plus `pr-checks / tasks` when
+`pr-checks / commits`, `pr-checks / pr-title`, `pr-checks / managed-files`, plus `pr-checks / zizmor` from a pin of 0.7.0 or later ([rulesets.md](rulesets.md)), plus `pr-checks / tasks` when
 `.repo-kit.toml` has a `[tasks]` table, plus whatever `[checks].required` lists from the repo's own CI. The `tasks` job
 runs in every caller either way, and passes when there is no task file, so callers need no new input.
 

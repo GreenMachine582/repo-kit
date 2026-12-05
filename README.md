@@ -57,7 +57,7 @@ rk wt start feat/my-change         # a branch in its own worktree, with its own 
 ```
 
 In Claude Code, `rk install` adds the plugin marketplace to the repo's `.claude/settings.json`. The plugin holds only
-the skills `worktree-start`, `worktree-sync` and `worktree-done`: they call the `rk` on your `PATH`, so there is one
+the skills `worktree-start`, `worktree-sync`, `worktree-done`, `next-task` and `open-pr`: they call the `rk` on your `PATH`, so there is one
 copy of the engine per machine, at the version you installed.
 
 ### Developing repo-kit
@@ -94,6 +94,7 @@ uv pip install -e ".[dev]"
 | `rk secrets init / set-app / add-recipient / rotate / recipients / remove-recipient / show` | Keep both Apps' credentials in one sops + age encrypted file |
 | `rk configure` | Enrol a repo for `gth-pr-bot` and `gth-release-bot`: labels, Client ID variables, and each key in an environment only one branch may use |
 | `rk install / bootstrap` | Adopt a repo |
+| `rk new <name> --starter <kind>` | Create a GitHub repo from a starter, bootstrapped, with its first PR |
 | `rk upgrade [vX.Y.Z]` | Move the version pin to this rk's release and re-render |
 | `rk doctor [--json]` | Read-only health check |
 | `rk status [--json]` | Worktrees and their PRs, doctor's result and the pin, in one read-only summary |

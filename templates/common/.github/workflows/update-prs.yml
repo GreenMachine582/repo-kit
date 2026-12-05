@@ -7,7 +7,7 @@ name: update-prs
 on:
   # Safe use of workflow_run: nothing from the trigger run (code, artifacts, branch names in a shell) reaches
   # this run; the pre-check passes the branch to jq and gh through env only.
-  workflow_run: # zizmor: ignore[dangerous-triggers]
+  workflow_run: # zizmor: ignore[dangerous-triggers] -- nothing from the trigger run reaches this one (see above)
     workflows: [update-prs trigger]
     types: [completed]
   # Dispatch it from the default branch: the environment refuses a run from any other.

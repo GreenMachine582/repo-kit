@@ -22,11 +22,12 @@ from pathlib import Path
 from typing import Any
 
 import repo_kit
-from repo_kit import files, git, lock, unattended
+from repo_kit import files, git, lock, tasks, unattended
 from repo_kit.config import (
     REPO_CONFIG_NAME,
     ProjectConfig,
     RepoConfig,
+    TasksConfig,
     UpdatePrsConfig,
     UserConfig,
     load_repo_config,
@@ -48,6 +49,7 @@ from repo_kit.errors import RkError
 from repo_kit.github import GhCliGitHub, GitHub, NoGitHub, RepoSetup
 
 SETTINGS_PATH = ".claude/settings.json"
+SEED_RENDER = "TODO.md"  # `[tasks].render` in a freshly seeded `.repo-kit.toml`
 MARKETPLACE = "repo-kit"
 MARKETPLACE_SOURCE = {"source": "github", "repo": "GreenMachine582/repo-kit"}
 PLUGIN = "repo-kit@repo-kit"  # <plugin>@<marketplace>
@@ -264,7 +266,56 @@ def seed_config(repo_root: Path, repo: str, profile: str) -> RepoConfig:
             f'@vX.Y.Z`), or write {REPO_CONFIG_NAME} with `version = "X.Y.Z"` yourself first.'
         )
     project = ProjectConfig(name=repo, release_type=detect_release_type(repo_root))
-    return RepoConfig(version=engine, profile=profile, project=project)
+    config = RepoConfig(
+        version=engine, profile=profile, project=project, tasks=TasksConfig(render=SEED_RENDER)
+    )
+    # The seeded file spells out `[tasks]`, which is what adds the tasks layer to the sync.
+    object.__setattr__(config, "tasks_set", True)
+    return config
+
+
+def plan_seeded_todo(
+    repo_root: Path, config: RepoConfig, plan: files.SyncPlan, say: Callable[[str], None]
+) -> tasks.RenderPlan | None:
+    """The render of a task file this sync is creating, or None when it isn't (the repo already
+    had one, or has no `[tasks].render`). A render file that can't take the block is left, with a
+    note: the seeded task file is still valid, and `rk tasks render` says what to add."""
+    seeded = next(
+        (
+            f.write
+            for f in plan.files
+            if f.path == config.tasks.file and f.action is files.Action.CREATE and f.write
+        ),
+        None,
+    )
+    if seeded is None or not config.tasks.render:
+        return None
+    parsed = tasks.parse_text(seeded, config.tasks.file)
+    if parsed.errors or parsed.file is None:
+        why = parsed.errors[0].message if parsed.errors else "no tasks"
+        raise RkError(f"the seeded {config.tasks.file} is invalid: {why}")
+    rel = config.tasks.render
+    path = repo_root / rel
+    raw = path.read_bytes().decode("utf-8") if path.is_file() else None
+    try:
+        return tasks.plan_render_text(parsed.file, rel, path, raw)
+    except RkError as exc:
+        say(f"Left {rel} as it is, and `rk tasks check` fails until it has the block. {exc}")
+        return None
+
+
+def write_seeded_todo(repo_root: Path, plan: tasks.RenderPlan, changed: list[str]) -> None:
+    if plan.in_sync:
+        return
+    if plan.current is not None:
+        backup = files.new_backup_root(repo_root) / plan.rel
+        backup.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(plan.path, backup)
+        changed.append(f"backed up {plan.rel} to {backup}")
+    plan.path.parent.mkdir(parents=True, exist_ok=True)
+    text = plan.wanted.replace("\n", "\r\n") if plan.crlf else plan.wanted
+    plan.path.write_bytes(text.encode("utf-8"))
+    changed.append(f"{'created' if plan.current is None else 'updated'} {plan.rel} (tasks block)")
 
 
 def plan_plugin_settings(repo_root: Path) -> str | None:
@@ -485,7 +536,11 @@ def install(
     wanted_hooks = plan_hooks(repo_root) if hooks else []
     create_base = base_branch_missing(repo_root, config)
 
+    todo = plan_seeded_todo(repo_root, config, plan, say)
+
     files.apply_plan(repo_root, plan, changed)
+    if todo is not None:
+        write_seeded_todo(repo_root, todo, changed)
     if settings is not None:
         write_plugin_settings(repo_root, settings, changed)
     for name, path in wanted_hooks:

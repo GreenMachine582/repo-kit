@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "rk/1/check-commit-msg",
+  "title": "result of rk check commit-msg",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "skipped",
+    "header",
+    "problems"
+  ],
+  "properties": {
+    "skipped": {
+      "type": "boolean"
+    },
+    "header": {
+      "type": "string"
+    },
+    "problems": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

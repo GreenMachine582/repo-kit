@@ -8,6 +8,7 @@ See docs/rulesets.md.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
@@ -23,6 +24,21 @@ ACTIONS_APP_ID = 15368
 PREFIX = "repo-kit: "
 # Required next to `REQUIRED_CHECKS`, but only when `.repo-kit.toml` has a `[tasks]` table.
 TASKS_CHECK = "pr-checks / tasks"
+# Required once the repo pins a repo-kit that has the `zizmor` job: a caller pinned to an older one
+# never reports it, and a required check that never reports blocks every merge.
+ZIZMOR_CHECK = "pr-checks / zizmor"
+ZIZMOR_SINCE = (0, 7, 0)
+_PIN = re.compile(r"v?(\d+)\.(\d+)\.(\d+)")
+
+
+def has_zizmor_job(version: str) -> bool:
+    """Whether the pinned repo-kit `version` (`X.Y.Z`) ships `pr-checks / zizmor`. An empty or
+    unreadable pin says nothing, so it isn't required."""
+    match = _PIN.fullmatch(version.strip())
+    if not match:
+        return False
+    return tuple(int(n) for n in match.groups()) >= ZIZMOR_SINCE
+
 
 # The `pull_request` rule parameters rk sets. GitHub returns more; those aren't compared.
 _PR_PARAMS: dict[str, Any] = {
@@ -43,9 +59,12 @@ def _actor(actor_type: str, actor_id: int, mode: str) -> dict[str, Any]:
 def _branch_ruleset(
     config: RepoConfig, branch: str, bypass: list[dict[str, Any]]
 ) -> dict[str, Any]:
-    required = [*REQUIRED_CHECKS, *config.checks.required]
+    required = [*REQUIRED_CHECKS]
+    if has_zizmor_job(config.version):
+        required.append(ZIZMOR_CHECK)  # only a pin that has the job
     if config.tasks_set:
-        required.insert(len(REQUIRED_CHECKS), TASKS_CHECK)  # only a repo with a `[tasks]` table
+        required.append(TASKS_CHECK)  # only a repo with a `[tasks]` table
+    required.extend(config.checks.required)
     rules: list[dict[str, Any]] = [
         {"type": "deletion"},
         {"type": "non_fast_forward"},

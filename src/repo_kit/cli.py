@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from repo_kit import __version__, output, unattended
-from repo_kit.errors import RkError
+from repo_kit.errors import Problem, RkError
 
 NOT_IMPLEMENTED = 2
 
@@ -46,8 +46,7 @@ def _print_changes(changed: list[str]) -> None:
         print(f"  - {item}")
 
 
-def _stderr_say(message: str) -> None:
-    print(message, file=sys.stderr, flush=True)
+_stderr_say = output.stderr_say
 
 
 def _wt_run(ctx: worktree.Context, action: str, args: argparse.Namespace) -> dict[str, Any]:
@@ -142,9 +141,41 @@ def _update_prs(args: argparse.Namespace) -> int:
     return 1 if report.failed else 0
 
 
+def _sync_json(args: argparse.Namespace) -> int:
+    from repo_kit import files, git
+
+    def work(
+        changed: list[str], say: Callable[[str], None]
+    ) -> tuple[dict[str, Any], list[Problem]]:
+        found: dict[str, bool] = {}
+        code = files.run_sync(
+            Path.cwd(),
+            check=True,
+            changed=changed,
+            say=say,
+            resolve_sha=git.resolve_release_sha,
+            found=found,
+        )
+        errors: list[Problem] = []
+        if code and not found["in_sync"]:
+            errors.append(
+                Problem("out_of_sync", "out of sync with repo-kit: run `rk sync` and commit it")
+            )
+        elif code:
+            errors.append(Problem("not_ref_pinned", files.NO_REF_PIN))
+        return {"in_sync": found["in_sync"], "ref_pinned": found["ref_pinned"]}, errors
+
+    return output.run_json("sync", work)
+
+
 def _sync(args: argparse.Namespace) -> int:
     from repo_kit import bootstrap, files, git
 
+    if args.json:
+        if not args.check:
+            print("rk sync: --json needs --check", file=sys.stderr)
+            return 2
+        return _sync_json(args)
     changed: list[str] = []
     try:
         return files.run_sync(
@@ -239,27 +270,114 @@ def _bootstrap(args: argparse.Namespace) -> int:
     return 0
 
 
+def _new(args: argparse.Namespace) -> int:
+    from repo_kit import new
+
+    def run(changed: list[str], say: Callable[[str], None]) -> new.NewResult:
+        return new.run_new(
+            Path(args.into) if args.into else Path.cwd(),
+            args.name,
+            args.starter,
+            owner=args.owner,
+            private=not args.public,
+            changed=changed,
+            say=say,
+        )
+
+    if args.json:
+        return output.run_json("new", lambda changed, say: (run(changed, say).as_dict(), []))
+    changed: list[str] = []
+    try:
+        result = run(changed, print)
+    except RkError:
+        _print_changes(changed)
+        raise
+    _print_changes(changed)
+    print("Next:")
+    for step in result.next_steps:
+        print(f"  - {step}")
+    return 0
+
+
+def _check_json(kind: str, args: argparse.Namespace) -> int:
+    from repo_kit import checks
+
+    def work(
+        changed: list[str], say: Callable[[str], None]
+    ) -> tuple[dict[str, Any], list[Problem]]:
+        found: dict[str, Any] = {}
+        cwd = Path.cwd()
+        if kind == "commits":
+            checks.run_commits(cwd, args.range, say=say, found=found)
+            errors = [
+                Problem("bad_commit_header", f"{p['sha']} {p['message']}: {p['subject']}")
+                for p in found["problems"]
+            ]
+        elif kind == "commit-msg":
+            checks.run_commit_msg(cwd, Path(args.file), say=say, found=found)
+            errors = [
+                Problem("bad_commit_header", f"{p}: {found['header']}") for p in found["problems"]
+            ]
+        elif kind == "zizmor-reasons":
+            checks.run_zizmor_reasons(cwd, say=say, found=found)
+            errors = [Problem("bad_zizmor_suppression", p) for p in found["problems"]]
+        else:
+            checks.run_pr_title(cwd, args.title, author=args.author, say=say, found=found)
+            errors = [Problem("bad_pr_title", found["problem"])] if found["problem"] else []
+        return found, errors
+
+    return output.run_json(f"check {kind}", work)
+
+
 def _check(kind: str) -> Handler:
     def handler(args: argparse.Namespace) -> int:
         from repo_kit import checks
 
+        if kind == "pre-commit":
+            from repo_kit import tasks
+
+            return tasks.run_pre_commit(Path.cwd(), args.json)
+        if args.json:
+            return _check_json(kind, args)
         if kind == "commits":
             return checks.run_commits(Path.cwd(), args.range)
         if kind == "commit-msg":
             return checks.run_commit_msg(Path.cwd(), Path(args.file))
-        if kind == "pre-commit":
-            from repo_kit import tasks
-
-            return tasks.run_pre_commit(Path.cwd())
+        if kind == "zizmor-reasons":
+            return checks.run_zizmor_reasons(Path.cwd())
         return checks.run_pr_title(Path.cwd(), args.title, author=args.author)
 
     return handler
+
+
+def _github_json(args: argparse.Namespace) -> int:
+    from repo_kit import github_config
+
+    def work(
+        changed: list[str], say: Callable[[str], None]
+    ) -> tuple[dict[str, Any], list[Problem]]:
+        lines: list[str] = []
+
+        def tee(line: str) -> None:
+            lines.append(line)
+            say(line)
+
+        code = github_config.run_github(Path.cwd(), apply_changes=False, say=tee)
+        errors = [Problem("github_differs", "GitHub differs from .repo-kit.toml")] if code else []
+        return {"differs": bool(code), "lines": lines}, errors
+
+    return output.run_json("github diff", work)
 
 
 def _github(apply_changes: bool) -> Handler:
     def handler(args: argparse.Namespace) -> int:
         from repo_kit import github_config
 
+        if getattr(args, "json", False):
+            if apply_changes:
+                print("rk github apply: --json isn't supported: apply asks first", file=sys.stderr)
+                return 2
+            return _github_json(args)
         if not apply_changes:
             return github_config.run_github(Path.cwd(), apply_changes=False)
         changed: list[str] = []
@@ -270,9 +388,28 @@ def _github(apply_changes: bool) -> Handler:
     return handler
 
 
+def _prune_json(args: argparse.Namespace) -> int:
+    from repo_kit import branches
+
+    def work(
+        changed: list[str], say: Callable[[str], None]
+    ) -> tuple[dict[str, Any], list[Problem]]:
+        report: list[dict[str, Any]] = []
+        code = branches.run_prune(
+            Path.cwd(), apply=args.apply, changed=changed, say=say, report=report
+        )
+        failed = [b["name"] for b in report if b["outcome"] == "failed"]
+        errors = [Problem("prune_failed", f"couldn't delete {', '.join(failed)}")] if code else []
+        return {"applied": args.apply, "branches": report}, errors
+
+    return output.run_json("branches prune", work)
+
+
 def _prune(args: argparse.Namespace) -> int:
     from repo_kit import branches
 
+    if args.json:
+        return _prune_json(args)
     changed: list[str] = []
     code = branches.run_prune(Path.cwd(), apply=args.apply, changed=changed)
     if args.apply:
@@ -283,13 +420,31 @@ def _prune(args: argparse.Namespace) -> int:
 def _doctor(args: argparse.Namespace) -> int:
     from repo_kit import doctor
 
-    return doctor.run_doctor(Path.cwd(), as_json=args.json)
+    if not args.json:
+        return doctor.run_doctor(Path.cwd())
+
+    def work(
+        changed: list[str], say: Callable[[str], None]
+    ) -> tuple[dict[str, Any], list[Problem]]:
+        found = doctor.run_checks(Path.cwd())
+        return doctor.result(found), doctor.failures(found)
+
+    return output.run_json("doctor", work)
 
 
 def _status(args: argparse.Namespace) -> int:
-    from repo_kit import status
+    from repo_kit import doctor, status
 
-    return status.run_status(Path.cwd(), as_json=args.json)
+    if not args.json:
+        return status.run_status(Path.cwd())
+
+    def work(
+        changed: list[str], say: Callable[[str], None]
+    ) -> tuple[dict[str, Any], list[Problem]]:
+        report = status.load(Path.cwd())
+        return status.result(report), doctor.failures(list(report.checks))
+
+    return output.run_json("status", work)
 
 
 def _fleet_list_json() -> int:
@@ -304,6 +459,34 @@ def _fleet_list_json() -> int:
         return exc.exit_code
 
 
+def _fleet_json(action: str, args: argparse.Namespace) -> int:
+    from repo_kit import fleet, git
+    from repo_kit.config import load_user_config
+
+    def work(
+        changed: list[str], say: Callable[[str], None]
+    ) -> tuple[dict[str, Any], list[Problem]]:
+        user = load_user_config()
+        rows: list[fleet.RepoResult] = []
+        if action == "doctor":
+            fleet.run_doctor(user, args.repo, say=say, found=rows)
+        elif action == "sync":
+            fleet.run_sync_check(user, args.repo, say=say, found=rows)
+        else:
+            fleet.run_upgrade(
+                user,
+                args.repo,
+                apply=args.apply,
+                resolve_sha=git.resolve_release_sha,
+                say=say,
+                found=rows,
+            )
+            changed.extend(fleet.opened(rows))
+        return fleet.run_document(rows)
+
+    return output.run_json(f"fleet {action}", work)
+
+
 def _fleet(action: str) -> Handler:
     def handler(args: argparse.Namespace) -> int:
         from repo_kit import fleet, git
@@ -311,6 +494,8 @@ def _fleet(action: str) -> Handler:
 
         if action == "list" and args.json:
             return _fleet_list_json()
+        if action != "configure" and args.json:
+            return _fleet_json(action, args)
         user = load_user_config()
         if action == "list":
             return fleet.run_list(user)
@@ -349,10 +534,10 @@ def _add_fleet(sub: SubParsers) -> None:
         help="the repos in [fleet.repos] and whether each path is its checkout",
     ).set_defaults(handler=_fleet("list"))
     fleet_sub.add_parser(
-        "doctor", parents=[only], help="rk doctor in each repo (read-only)"
+        "doctor", parents=[only, JSON_FLAG], help="rk doctor in each repo (read-only)"
     ).set_defaults(handler=_fleet("doctor"))
     sync = fleet_sub.add_parser(
-        "sync", parents=[only], help="rk sync --check in each repo (read-only)"
+        "sync", parents=[only, JSON_FLAG], help="rk sync --check in each repo (read-only)"
     )
     sync.add_argument(
         "--check", action="store_true", required=True, help="the only mode: write nothing"
@@ -367,7 +552,9 @@ def _add_fleet(sub: SubParsers) -> None:
     )
     configure.set_defaults(handler=_fleet("configure"))
     upgrade = fleet_sub.add_parser(
-        "upgrade", parents=[only], help="one rk upgrade PR per repo (a dry run without --apply)"
+        "upgrade",
+        parents=[only, JSON_FLAG],
+        help="one rk upgrade PR per repo (a dry run without --apply)",
     )
     upgrade.add_argument("--apply", action="store_true", help="push the branches and open the PRs")
     upgrade.set_defaults(handler=_fleet("upgrade"))
@@ -529,26 +716,42 @@ def _add_pr_side(sub: SubParsers) -> None:
 
     check = sub.add_parser("check", help="commit and PR title rules (used by pr-checks)")
     check_sub = check.add_subparsers(dest="check_command", required=True, metavar="<command>")
-    commits = check_sub.add_parser("commits", help="check every non-merge commit in a range")
+    commits = check_sub.add_parser(
+        "commits", parents=[JSON_FLAG], help="check every non-merge commit in a range"
+    )
     commits.add_argument("range", help="revision range, such as origin/dev..HEAD")
     commits.set_defaults(handler=_check("commits"))
-    msg = check_sub.add_parser("commit-msg", help="check one message file (commit-msg hook)")
+    msg = check_sub.add_parser(
+        "commit-msg", parents=[JSON_FLAG], help="check one message file (commit-msg hook)"
+    )
     msg.add_argument("file")
     msg.set_defaults(handler=_check("commit-msg"))
     pre = check_sub.add_parser(
-        "pre-commit", help="check the staged task file against its render (pre-commit hook)"
+        "pre-commit",
+        parents=[JSON_FLAG],
+        help="check the staged task file against its render (pre-commit hook)",
     )
     pre.set_defaults(handler=_check("pre-commit"))
-    title = check_sub.add_parser("pr-title", help="check a PR title against [checks].pr_title")
+    title = check_sub.add_parser(
+        "pr-title", parents=[JSON_FLAG], help="check a PR title against [checks].pr_title"
+    )
     title.add_argument("title")
     title.add_argument(
         "--author", help="the PR author's login, from the event; Dependabot's PRs are exempt"
     )
     title.set_defaults(handler=_check("pr-title"))
+    zizmor = check_sub.add_parser(
+        "zizmor-reasons",
+        parents=[JSON_FLAG],
+        help="check zizmor suppressions give a reason and no audit is disabled",
+    )
+    zizmor.set_defaults(handler=_check("zizmor-reasons"))
 
 
 def _add_setup_side(sub: SubParsers) -> None:
-    sync = sub.add_parser("sync", help="render managed files and blocks into this repo")
+    sync = sub.add_parser(
+        "sync", parents=[JSON_FLAG], help="render managed files and blocks into this repo"
+    )
     mode = sync.add_mutually_exclusive_group()
     mode.add_argument(
         "--check",
@@ -562,19 +765,23 @@ def _add_setup_side(sub: SubParsers) -> None:
     )
     sync.set_defaults(handler=_sync)
 
-    github = sub.add_parser("github", help="rulesets and repo settings (`diff` by default)")
+    github = sub.add_parser(
+        "github", parents=[JSON_FLAG], help="rulesets and repo settings (`diff` by default)"
+    )
     github.set_defaults(handler=_github(False))
     gh_sub = github.add_subparsers(dest="github_command", metavar="<command>")
-    gh_sub.add_parser("diff", help="live GitHub state vs config (read-only)").set_defaults(
-        handler=_github(False)
-    )
+    gh_sub.add_parser(
+        "diff", parents=[JSON_FLAG], help="live GitHub state vs config (read-only)"
+    ).set_defaults(handler=_github(False))
     gh_sub.add_parser("apply", help="apply after showing the diff and asking").set_defaults(
         handler=_github(True)
     )
 
     branches = sub.add_parser("branches", help="branch housekeeping")
     br_sub = branches.add_subparsers(dest="branches_command", required=True, metavar="<command>")
-    prune = br_sub.add_parser("prune", help="list (or delete) branches whose PR is merged")
+    prune = br_sub.add_parser(
+        "prune", parents=[JSON_FLAG], help="list (or delete) branches whose PR is merged"
+    )
     prune.add_argument("--apply", action="store_true", help="delete instead of listing")
     prune.set_defaults(handler=_prune)
 
@@ -642,6 +849,18 @@ def _add_setup_side(sub: SubParsers) -> None:
         "show", help="list each App's Client ID and whether its key is present (never the key)"
     ).set_defaults(handler=_secrets("show"))
 
+    new = sub.add_parser(
+        "new",
+        parents=[JSON_FLAG],
+        help="create a GitHub repo from a starter and bootstrap it",
+    )
+    new.add_argument("name", help="the repo name: lowercase letters, digits and hyphens")
+    new.add_argument("--starter", required=True, help="python-lib or python-service")
+    new.add_argument("--owner", help="the account or org to create it under (default: you)")
+    new.add_argument("--public", action="store_true", help="create it public (default: private)")
+    new.add_argument("--into", help="the folder to create the checkout in (default: here)")
+    new.set_defaults(handler=_new)
+
     bootstrap = sub.add_parser("bootstrap", help="install + configure + doctor")
     bootstrap.add_argument("--profile", default="dev-main", choices=["dev-main"])
     bootstrap.set_defaults(handler=_bootstrap)
@@ -654,14 +873,14 @@ def _add_setup_side(sub: SubParsers) -> None:
     )
     upgrade.set_defaults(handler=_upgrade)
 
-    doctor = sub.add_parser("doctor", help="read-only health check")
-    doctor.add_argument("--json", action="store_true", help="print one JSON document, nothing else")
+    doctor = sub.add_parser("doctor", parents=[JSON_FLAG], help="read-only health check")
     doctor.set_defaults(handler=_doctor)
 
     status = sub.add_parser(
-        "status", help="worktrees and PRs, doctor's result and the pin, in one read-only summary"
+        "status",
+        parents=[JSON_FLAG],
+        help="worktrees and PRs, doctor's result and the pin, in one read-only summary",
     )
-    status.add_argument("--json", action="store_true", help="print one JSON document, nothing else")
     status.set_defaults(handler=_status)
 
 

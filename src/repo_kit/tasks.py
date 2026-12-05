@@ -1035,13 +1035,14 @@ def staged_render(cwd: Path) -> Outcome:
     """
     root = git.toplevel(cwd)
     config = load_repo_config(root).tasks
+    nothing = Outcome({"checked": False})
     if not has_repo_config_table(root, "tasks") or not config.render:
-        return Outcome(None)
+        return nothing
     if not {config.file, config.render} & set(git.staged_paths(root)):
-        return Outcome(None)
+        return nothing
     text = git.index_text(root, config.file)
     if text is None:
-        return Outcome(None)  # the task file is being removed: `pr-checks / tasks` judges that
+        return nothing  # the task file is being removed: `pr-checks / tasks` judges that
 
     def exists(entry: str) -> bool:
         return (root / entry).exists()
@@ -1049,20 +1050,20 @@ def staged_render(cwd: Path) -> Outcome:
     validation = parse_text(text, config.file, exists)
     if validation.file is None:
         hint = f"{config.file} as staged isn't valid: fix it (see `rk tasks check`), then stage it"
-        return Outcome(None, [hint], errors=list(validation.errors))
+        return Outcome({"checked": True}, [hint], errors=list(validation.errors))
     staged = git.index_text(root, config.render)
     try:
         plan = plan_render_text(validation.file, config.render, root / config.render, staged)
     except RkError as exc:
-        return Outcome(None, errors=exc.errors)
+        return Outcome({"checked": True}, errors=exc.errors)
     if plan.in_sync:
-        return Outcome(None)
+        return Outcome({"checked": True})
     problem = Problem(
         "render_out_of_sync",
         f"{plan.rel} as staged is out of sync with {config.file}: run `rk tasks render`, then "
         f"`git add {plan.rel}`",
     )
-    return Outcome(None, plan.diff().splitlines(), errors=[problem])
+    return Outcome({"checked": True}, plan.diff().splitlines(), errors=[problem])
 
 
 # --- loading and reporting -------------------------------------------------------------------
@@ -1412,9 +1413,9 @@ def run_render(cwd: Path, as_json: bool, check_only: bool) -> int:
     return _guard("tasks render", as_json, lambda: render(cwd, check_only))
 
 
-def run_pre_commit(cwd: Path) -> int:
+def run_pre_commit(cwd: Path, as_json: bool = False) -> int:
     """`rk check pre-commit`, as the `pre-commit` hook runs it. Returns the exit code."""
-    return _finish("check pre-commit", False, staged_render(cwd))
+    return _guard("check pre-commit", as_json, lambda: staged_render(cwd))
 
 
 def run_check(cwd: Path, as_json: bool, offline: bool) -> int:

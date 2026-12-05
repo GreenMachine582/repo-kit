@@ -19,7 +19,7 @@ jobs:
     permissions:
       contents: read
     # The documented local form: it resolves to this same commit, and actionlint checks it.
-    uses: ./.github/workflows/pr-checks.yml # zizmor: ignore[self-repository]
+    uses: ./.github/workflows/pr-checks.yml # zizmor: ignore[self-repository] -- repo-kit tests its own reusable workflow, at the commit under test
     with:
       # The PR merged into its base (github.sha on pull_request), which is what managed-files and pr-title check
       # out. Running the head's rk instead breaks a branch cut before a config key landed on its base: the old

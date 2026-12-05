@@ -5,6 +5,10 @@
 What a tool (such as Mission Control) can rely on when it drives `rk`: one JSON envelope, stable error codes and a fixed
 exit-code contract. Nothing needs scraping from text.
 
+> **Frozen for 1.0.** From 1.0 this page is the contract: the envelope, the `result` schemas, the error codes, the
+> exit codes and the commands that take `--json` change only as [Deprecation](#deprecation) says. Until then, changes
+> stay additive (see [Stability](#stability)), with any break named in a `BREAKING CHANGE:` commit footer.
+
 ## Which commands
 
 `--json` prints one `rk/1` document on stdout and nothing else. Progress text, and the output of `[worktree].setup` and
@@ -22,6 +26,17 @@ exit-code contract. Nothing needs scraping from text.
 | `rk tasks show <id> --json` | [tasks-show.json](../src/repo_kit/schemas/tasks-show.json) |
 | `rk tasks next --json` | [tasks-next.json](../src/repo_kit/schemas/tasks-next.json) |
 | `rk tasks render [--check] --json` | [tasks-render.json](../src/repo_kit/schemas/tasks-render.json) |
+| `rk fleet doctor\|sync --check\|upgrade [--apply] --json` | [fleet-run.json](../src/repo_kit/schemas/fleet-run.json) |
+| `rk doctor --json` | [doctor.json](../src/repo_kit/schemas/doctor.json) |
+| `rk status --json` | [status.json](../src/repo_kit/schemas/status.json) |
+| `rk sync --check --json` | [sync-check.json](../src/repo_kit/schemas/sync-check.json) |
+| `rk github diff --json` | [github-diff.json](../src/repo_kit/schemas/github-diff.json) |
+| `rk branches prune [--apply] --json` | [branches-prune.json](../src/repo_kit/schemas/branches-prune.json) |
+| `rk check commits <range> --json` | [check-commits.json](../src/repo_kit/schemas/check-commits.json) |
+| `rk check commit-msg <file> --json` | [check-commit-msg.json](../src/repo_kit/schemas/check-commit-msg.json) |
+| `rk check pr-title <title> --json` | [check-pr-title.json](../src/repo_kit/schemas/check-pr-title.json) |
+| `rk check pre-commit --json` | [check-pre-commit.json](../src/repo_kit/schemas/check-pre-commit.json) |
+| `rk new <name> --starter <kind> --json` | [new.json](../src/repo_kit/schemas/new.json) |
 
 `wt start`'s `result` has `branch`, `task` (the id when started with `--task`, else null), `path`, `base` and
 `start_point`, plus `existed` (true when `--if-missing` returned
@@ -37,8 +52,14 @@ with errors makes every `rk tasks` command exit 1 with `ok` false, and its `resu
 warnings. A bad argument (`unknown_task`, or an unknown `--phase`) exits 1 with `result` null. See
 [tasks.md](tasks.md).
 
-`rk doctor --json` and `rk status --json` keep their own `schema_version: 1` documents for now. Moving them, and the
-other commands, onto the envelope is planned (see [TODO.md](../TODO.md)).
+`rk doctor --json` and `rk status --json` used to print their own `schema_version: 1` documents. They now print the
+`rk/1` envelope: `ok` and the checks moved under `result`, and `error` became `errors[]`. This is a breaking change
+for anything that parsed the old shape.
+
+The check commands (`doctor`, `sync --check`, `github diff`, `check *`), `branches prune` and `fleet doctor|sync|upgrade` put what they found in
+`result` and exit 1 with `ok` false when it is a failure, with one entry in `errors` per finding: the `result` is
+still there, so a caller can read the details. `sync --json` needs `--check`, and `github apply` has no `--json`: it
+asks first.
 
 ## The envelope
 
@@ -112,11 +133,20 @@ The same codes apply without `--json`, where the message goes to stderr.
 | `task_file_missing` | `tasks *`, when `[tasks].file` names a file that isn't there |
 | `unknown_task` | `tasks show`, `wt start --task` |
 | `render_no_markers` | `tasks render` and `tasks check`, when the `[tasks].render` file exists without the tasks block (or with broken markers): nothing is written |
-| `render_out_of_sync` | `tasks render --check` and `tasks check`, when the `[tasks].render` file differs from the task file |
+| `render_out_of_sync` | `tasks render --check`, `tasks check` and `check pre-commit`, when the `[tasks].render` file differs from the task file |
 | `task_not_ready` | `wt start --task`, when the task's derived state isn't `ready` (the message names it) |
 | `usage` | `wt start`, from the library, when a branch and a task are both given or neither. On the command line it is a usage error (exit 2) |
 | `shipped_not_marked`, `path_missing`, `depends_on_dropped`, `stale_task`, `idle_claim`, `prune_after_release` | `tasks *`, as warnings in `result.warnings`, never in `errors` |
 | `release_due` | `tasks check` only, as a warning in `result.warnings` |
+| `doctor_failed` | `doctor`, `status`: one per failed check | |
+| `out_of_sync`, `not_ref_pinned` | `sync --check` | |
+| `github_differs` | `github diff` | |
+| `prune_failed` | `branches prune --apply`, when a deletion was refused | |
+| `bad_commit_header` | `check commits`, `check commit-msg` | |
+| `bad_pr_title` | `check pr-title` | |
+| `repo_failed` | `fleet doctor`, `fleet sync`, `fleet upgrade`: one per repo whose row is FAIL | |
+| `repo_exists`, `dest_not_empty` | `new` | pick another name or folder |
+| `uv_missing` | `new` (exit 3) | |
 | `repo_unusable` | `fleet list` (one per repo that isn't its checkout) | |
 | `git_missing`, `gh_missing`, `bash_missing`, `fetch_failed`, `remote_unreachable` | any (exit 3) | |
 | `refused` | a refusal that has no code of its own yet | |
@@ -151,3 +181,26 @@ With `--json`, a refusal here is an ordinary `rk/1` envelope.
 Before 1.0, changes inside `rk/1` are additive: new keys, new error codes and new commands, never a renamed or removed
 key. A breaking change moves to `rk/2`. Read the keys you need and ignore the rest. Error codes are the thing to branch
 on; `message` is for people and can change.
+
+## Deprecation
+
+From 1.0, nothing in this page is removed or changed in meaning without going through these steps. It covers an `rk/1`
+field in an envelope or a `result` schema, an error `code`, a command, a flag and an exit code.
+
+1. **Announce.** The change that deprecates it, in a minor release, adds a `deprecations` entry to the release notes
+   (a `deprecate:` line in the commit body that release-please carries into the changelog), marks the item here as
+   *deprecated in X.Y* with what replaces it, and updates its schema (`"deprecated": true` on a field). The item keeps
+   its exact behaviour.
+2. **Warn.** A deprecated command or flag also prints `rk: <item> is deprecated since X.Y: use <replacement>` to
+   stderr, never stdout, and never changes the exit code. A deprecated field or code has no runtime warning: its
+   schema and this page are the notice.
+3. **Keep it working.** It keeps working for at least two minor releases after the one that announced it and at least
+   90 days, whichever is longer. A replacement is available from the announcing release, so callers can move before
+   anything is removed.
+4. **Remove.** Removal is a breaking change: a major release, with `rk/2` for the envelope, and a `BREAKING CHANGE:`
+   footer naming the item.
+
+What is not covered: the human text on stdout and stderr, `message` in `errors`, and the order of `errors` and
+`changed` entries beyond what this page states. Adding a field, a code, a command or a flag is not a deprecation: it
+is allowed in any minor release, so callers must ignore what they don't know. A security fix may remove or change an
+item sooner, and says so in the release notes.

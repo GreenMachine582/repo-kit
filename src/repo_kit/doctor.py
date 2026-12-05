@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from enum import StrEnum
 from pathlib import Path
+from typing import Any
 
 import repo_kit
 from repo_kit import bootstrap, files, git, github_config
@@ -43,13 +44,12 @@ from repo_kit.credentials import (
     key_fingerprint,
     load_credentials,
 )
-from repo_kit.errors import RkError
+from repo_kit.errors import Problem, RkError
 from repo_kit.github import GhCliGitHub, GitHub, NoGitHub, RepoSetup
 from repo_kit.worktree import pr_state, prs_for, repo_dir, rk_worktrees
 
 MIN_GH = (2, 40)
 MIN_PYTHON = (3, 12)
-SCHEMA_VERSION = 1  # of the `--json` document; bump on a breaking change
 
 
 class Status(StrEnum):
@@ -383,7 +383,7 @@ def check_overrides(repo_root: Path, config: RepoConfig) -> list[Check]:
     return checks
 
 
-def check_plugin(repo_root: Path) -> Check:
+def check_plugin(repo_root: Path, home: Path | None = None) -> Check:
     try:
         missing = bootstrap.plan_plugin_settings(repo_root) is not None
     except RkError as exc:
@@ -394,7 +394,25 @@ def check_plugin(repo_root: Path) -> Check:
             f"plugin: {bootstrap.SETTINGS_PATH} lacks the repo-kit marketplace or plugin",
             "run `rk install`",
         )
+    if _plugin_installed(home) is False:
+        return _warn(
+            "plugin",
+            f"plugin: repo-kit is enabled in {bootstrap.SETTINGS_PATH} but not installed for you",
+            f"it is skipped silently until you run `claude plugin install {bootstrap.PLUGIN}`",
+        )
     return _ok("plugin", f"plugin: repo-kit is in {bootstrap.SETTINGS_PATH}")
+
+
+def _plugin_installed(home: Path | None) -> bool | None:
+    """Whether `~/.claude/plugins/installed_plugins.json` lists the plugin; None when it can't
+    tell (no home, no file, unreadable). Only ever read."""
+    try:
+        path = (home or Path.home()) / ".claude" / "plugins" / "installed_plugins.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, RuntimeError, ValueError):
+        return None
+    plugins = data.get("plugins", data) if isinstance(data, dict) else None
+    return bootstrap.PLUGIN in plugins if isinstance(plugins, dict) else None
 
 
 def check_commit_signing(repo_root: Path, config: RepoConfig) -> Check:
@@ -745,22 +763,19 @@ def check_dict(check: Check) -> dict[str, str]:
     }
 
 
-def to_json(checks: list[Check]) -> str:
-    """One stable document for tools such as a fleet view: `ok` is False only if a check
-    FAILed (the exit-code rule). `status` is OK, WARN, FAIL or SKIP; `name` is the report label
-    and `detail` its text underneath, or "" if none."""
-    document = {
-        "schema_version": SCHEMA_VERSION,
-        "ok": not failed(checks),
-        "checks": [check_dict(c) for c in checks],
-    }
-    return json.dumps(document, indent=2, ensure_ascii=False)
+def result(checks: list[Check]) -> dict[str, Any]:
+    """The `result` of `rk doctor --json`: `status` is OK, WARN, FAIL or SKIP; `name` is the
+    report label and `detail` its text underneath, or "" if none."""
+    return {"checks": [check_dict(c) for c in checks]}
 
 
-def error_json(message: str) -> str:
-    """The `--json` document when doctor can't start (no repo, no remote): no checks ran."""
-    document = {"schema_version": SCHEMA_VERSION, "ok": False, "error": message, "checks": []}
-    return json.dumps(document, indent=2, ensure_ascii=False)
+def failures(checks: list[Check]) -> list[Problem]:
+    """One error per FAILed check, so `ok` is false exactly when the exit code is 1."""
+    return [
+        Problem("doctor_failed", f"{c.label} ({c.id})" + (f": {c.detail}" if c.detail else ""))
+        for c in checks
+        if c.status is Status.FAIL
+    ]
 
 
 def run_checks(cwd: Path) -> list[Check]:
@@ -781,15 +796,8 @@ def run_checks(cwd: Path) -> list[Check]:
     )  # fmt: skip
 
 
-def run_doctor(cwd: Path, *, as_json: bool = False, say: Callable[[str], None] = print) -> int:
-    """The command. Returns 1 if any check failed, else 0. With `as_json`, `say` gets only the
-    JSON document."""
-    try:
-        checks = run_checks(cwd)
-    except RkError as exc:
-        if not as_json:
-            raise
-        say(error_json(str(exc)))
-        return 1
-    say(to_json(checks) if as_json else render(checks))
+def run_doctor(cwd: Path, *, say: Callable[[str], None] = print) -> int:
+    """The command. Returns 1 if any check failed, else 0."""
+    checks = run_checks(cwd)
+    say(render(checks))
     return 1 if failed(checks) else 0

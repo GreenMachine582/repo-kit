@@ -10,6 +10,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from repo_kit import git
 from repo_kit.config import load_repo_config
@@ -129,32 +130,58 @@ def types_hint() -> str:
 # --- the commands --------------------------------------------------------------------------
 
 
-def run_commits(cwd: Path, revisions: str, *, say: Callable[[str], None] = print) -> int:
-    """`rk check commits <range>`: every non-merge commit in the range. Returns the exit code."""
+def run_commits(
+    cwd: Path,
+    revisions: str,
+    *,
+    say: Callable[[str], None] = print,
+    found: dict[str, Any] | None = None,
+) -> int:
+    """`rk check commits <range>`: every non-merge commit in the range. Returns the exit code.
+    `found`, if given, gets `range`, `checked` and each `problems` entry (`sha`, `subject`,
+    `message`)."""
     repo_root = git.toplevel(cwd)
     max_len = load_repo_config(repo_root).checks.commit_header_max
     commits = git.log_subjects(repo_root, revisions)
-    bad = 0
+    problems: list[dict[str, str]] = []
     for sha, subject in commits:
         for problem in check_header(subject, max_len):
             say(f"{sha} {problem}: {subject}")
-            bad += 1
-    if bad:
-        say(f"{bad} problem(s) in {len(commits)} commit(s). Reword those commits. {types_hint()}")
+            problems.append({"sha": sha, "subject": subject, "message": problem})
+    if found is not None:
+        found.update(range=revisions, checked=len(commits), problems=problems)
+    if problems:
+        say(
+            f"{len(problems)} problem(s) in {len(commits)} commit(s). Reword those commits. "
+            f"{types_hint()}"
+        )
         return 1
     say(f"{len(commits)} commit(s) OK")
     return 0
 
 
-def run_commit_msg(cwd: Path, message_file: Path, *, say: Callable[[str], None] = print) -> int:
-    """`rk check commit-msg <file>`, as the `commit-msg` hook runs it. Returns the exit code."""
+def run_commit_msg(
+    cwd: Path,
+    message_file: Path,
+    *,
+    say: Callable[[str], None] = print,
+    found: dict[str, Any] | None = None,
+) -> int:
+    """`rk check commit-msg <file>`, as the `commit-msg` hook runs it. Returns the exit code.
+    `found`, if given, gets `skipped` (a merge commit), `header` and `problems`."""
     repo_root = git.toplevel(cwd)
+    if found is not None:
+        found.update(skipped=False, header="", problems=[])
     if git.merge_in_progress(repo_root):
+        if found is not None:
+            found["skipped"] = True
         return 0  # CI skips merge commits too
     max_len = load_repo_config(repo_root).checks.commit_header_max
     path = message_file if message_file.is_absolute() else cwd / message_file
     header = header_of(path.read_text(encoding="utf-8", errors="replace"))
     problems = check_header(header, max_len)
+    if found is not None:
+        found.update(header=header, problems=problems)
     if not problems:
         return 0
     for problem in problems:
@@ -164,12 +191,19 @@ def run_commit_msg(cwd: Path, message_file: Path, *, say: Callable[[str], None] 
 
 
 def run_pr_title(
-    cwd: Path, title: str, *, author: str | None = None, say: Callable[[str], None] = print
+    cwd: Path,
+    title: str,
+    *,
+    author: str | None = None,
+    say: Callable[[str], None] = print,
+    found: dict[str, Any] | None = None,
 ) -> int:
     """`rk check pr-title <title> [--author <login>]`, by `[checks].pr_title`. Returns the exit
-    code."""
+    code. `found`, if given, gets `title`, `rule`, `exempt` and `problem` (or None)."""
     rule = load_repo_config(git.toplevel(cwd)).checks.pr_title
     problem = check_pr_title(title, rule, author)
+    if found is not None:
+        found.update(title=title, rule=rule, exempt=author in TITLE_EXEMPT_AUTHORS, problem=problem)
     if problem:
         say(problem)
         return 1
@@ -177,4 +211,69 @@ def run_pr_title(
         say(f"PR title OK ({author} is exempt)")
     else:
         say(f"PR title OK ({rule})")
+    return 0
+
+
+# `# zizmor: ignore[rule] -- why`: zizmor honours the comment with text after it. A bare `ignore`
+# (no rule list) silences everything on the line, so it counts as having no rule.
+_ZIZMOR_IGNORE = re.compile(r"#\s*zizmor:\s*ignore\b(?P<rules>\[[^\]]*\])?(?P<rest>.*)$")
+_ZIZMOR_REASON = re.compile(r"^\s*--\s*\S")
+_ZIZMOR_DISABLE = re.compile(r"^\s*(?:[\w-]+\s*:\s*)?\{?\s*disable\s*:\s*(?:true|yes|on)\b", re.I)
+
+
+def check_zizmor_suppressions(
+    workflows: dict[str, str], zizmor_config: str | None = None
+) -> list[str]:
+    """Problems in zizmor's suppressions: a `# zizmor: ignore[rule]` comment in a workflow needs a
+    reason after `--` (`# zizmor: ignore[rule] -- why`), and `.github/zizmor.yml` may not switch a
+    whole audit off with `disable: true`. `workflows` maps a path to its text. Line-level
+    suppressions with a reason are the convention: see docs/checks-and-release.md."""
+    problems: list[str] = []
+    for path, text in sorted(workflows.items()):
+        for number, line in enumerate(text.splitlines(), 1):
+            match = _ZIZMOR_IGNORE.search(line)
+            if not match:
+                continue
+            where = f"{path}:{number}"
+            if not match["rules"] or match["rules"] == "[]":
+                problems.append(
+                    f"{where}: `zizmor: ignore` must name the rule: ignore[rule] -- why"
+                )
+            elif not _ZIZMOR_REASON.match(match["rest"]):
+                problems.append(f"{where}: `zizmor: ignore{match['rules']}` needs a reason: -- why")
+    if zizmor_config is not None:
+        for number, line in enumerate(zizmor_config.splitlines(), 1):
+            if _ZIZMOR_DISABLE.match(line.split("#", 1)[0]):
+                problems.append(
+                    f".github/zizmor.yml:{number}: `disable: true` switches a whole audit off; "
+                    "suppress the one finding on its line instead"
+                )
+    return problems
+
+
+def run_zizmor_reasons(
+    cwd: Path,
+    *,
+    say: Callable[[str], None] = print,
+    found: dict[str, Any] | None = None,
+) -> int:
+    """`rk check zizmor-reasons`: scan `.github/workflows/*.yml|yaml` (what pr-checks' zizmor job
+    audits, offline) and `.github/zizmor.yml`. Returns the exit code."""
+    root = git.toplevel(cwd)
+    folder = root / ".github" / "workflows"
+    workflows = {
+        path.relative_to(root).as_posix(): path.read_text(encoding="utf-8")
+        for path in sorted(folder.glob("*.y*ml"))
+        if path.suffix in (".yml", ".yaml")
+    }
+    config_path = root / ".github" / "zizmor.yml"
+    config = config_path.read_text(encoding="utf-8") if config_path.is_file() else None
+    problems = check_zizmor_suppressions(workflows, config)
+    if found is not None:
+        found.update(files=len(workflows), problems=problems)
+    for problem in problems:
+        say(problem)
+    if problems:
+        return 1
+    say(f"zizmor suppressions OK ({len(workflows)} workflows)")
     return 0

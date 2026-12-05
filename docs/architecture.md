@@ -55,7 +55,7 @@ in code. No Jinja and no extra dependency.
 repo-kit/
 ├── .github/workflows/
 │   ├── update-prs.yml            # reusable: keep PRs current                       (Phase 1B)
-│   ├── pr-checks.yml             # reusable: commits, pr-title, managed-files drift (Phase 1D)
+│   ├── pr-checks.yml             # reusable: commits, pr-title, managed-files drift, zizmor (Phase 1D)
 │   ├── release.yml               # reusable: release-please + back-merge            (Phase 1D)
 │   ├── pr-checks-self.yml        # this repo's own callers, written by hand: the generated
 │   ├── keep-prs-current.yml      #   callers' paths are the reusable workflows here, so
@@ -64,7 +64,7 @@ repo-kit/
 ├── .claude-plugin/marketplace.json
 ├── plugins/repo-kit/
 │   ├── .claude-plugin/plugin.json
-│   └── skills/{worktree-start,worktree-sync,worktree-done}/SKILL.md
+│   └── skills/{worktree-start,worktree-sync,worktree-done,next-task,open-pr}/SKILL.md
 ├── src/repo_kit/                 # see the module table
 ├── templates/
 │   ├── common/                   # every repo: callers, .gitignore block
@@ -95,12 +95,25 @@ repo-kit/
 | `branches.py` | `branches prune` (replaces `prune-branches.sh`) | 1D |
 | `credentials.py` | The Apps' credentials in a sops + age file, `rk secrets`; sops faked in tests | 1D |
 | `starters.py` | Render a repo starter into an empty directory (for `rk new`) | Repo creation |
+| `new.py` | `rk new`: GitHub repo, starter, first commit, install, first PR | Repo creation |
 
 ## Consumers: Mission Control
 
-Mission Control (MC) drives rk as an agent API: it calls `rk wt start/sync/done` and reads the `rk/1` envelope
-([api.md](api.md)), from a Linux container with its own clone ([containers.md](containers.md)). Workers hold no push
-credentials; MC calls `wt sync` only on the Commander's approval.
+Mission Control (MC) drives rk as an agent API. It never reads rk's files or parses its text: it runs a command with
+`--json` and reads the `rk/1` envelope ([api.md](api.md)), from a Linux container with its own clone
+([containers.md](containers.md)).
+
+| MC does this | By running | Notes |
+|---|---|---|
+| Turn a brief into a repo | `rk new <name> --starter <kind> --json` | Creates the GitHub repo, renders the starter, locks it, commits `main`, creates `dev`, installs repo-kit on `chore/adopt-repo-kit` and opens the first PR ([starters.md](starters.md#rk-new)). MC then writes the first tasks into the seeded `tasks.toml` |
+| Pick the next piece of work | `rk tasks next --json` | The `ready` task for an owner, with its branch and start command ([tasks.md](tasks.md)) |
+| Give an agent a branch | `rk wt start --task <id> --json` | One worktree per task; the task becomes `in_progress` from its branch alone |
+| Hand the work over | `rk wt sync --json`, then `rk wt done --json` | `wt sync` only on the Commander's approval, since workers hold no push credentials |
+
+Every MC agent runs with `RK_UNATTENDED=1` ([api.md](api.md#unattended-mode)), so rk never waits on a person: a question
+becomes `needs_person`, the `wt done` overrides are rejected with `unattended_override`, and the person-only commands
+(`configure`, `bootstrap`, `secrets`, `github apply`) are refused with `person_only`. So under MC, `rk new` only
+installs repo-kit, and its `next_steps` hand `rk configure` and `rk github apply` to the owner. MC never runs them.
 
 ## Constraints carried over
 

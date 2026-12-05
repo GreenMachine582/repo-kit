@@ -13,6 +13,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from repo_kit import git, lock
 from repo_kit.config import RepoConfig, load_repo_config
@@ -84,14 +85,18 @@ def prune(
     apply: bool,
     changed: list[str],
     say: Callable[[str], None] = print,
+    report: list[dict[str, Any]] | None = None,
 ) -> int:
-    """List what would go, or delete it. Returns 1 if a deletion was refused."""
+    """List what would go, or delete it. Returns 1 if a deletion was refused. `report`, if given,
+    gets one entry per branch: where, name, reason and outcome (`kept`, `would_delete`, `deleted`
+    or `failed`)."""
     git.fetch(repo_root)
     failed = 0
     decisions = plan(repo_root, config, github)
     for where in ("local", "origin"):
         say(f"== {where}")
         for d in (d for d in decisions if d.where == where):
+            outcome = "kept" if not d.delete else "would_delete"
             if not d.delete:
                 say(f"kept          {d.name} ({d.reason})")
             elif not apply:
@@ -101,9 +106,15 @@ def prune(
                 if ok:
                     say(f"deleted       {d.name} ({d.reason})")
                     changed.append(f"deleted {d.name} ({d.reason})")
+                    outcome = "deleted"
                 else:
                     say(f"FAILED        {d.name}: {detail}")
                     failed += 1
+                    outcome = "failed"
+            if report is not None:
+                report.append(
+                    {"where": where, "name": d.name, "reason": d.reason, "outcome": outcome}
+                )
     if not apply:
         say("Dry run. Rerun with --apply to delete.")
     return 1 if failed else 0
@@ -122,7 +133,12 @@ def _delete(repo_root: Path, d: Decision) -> tuple[bool, str]:
 
 
 def run_prune(
-    cwd: Path, *, apply: bool, changed: list[str], say: Callable[[str], None] = print
+    cwd: Path,
+    *,
+    apply: bool,
+    changed: list[str],
+    say: Callable[[str], None] = print,
+    report: list[dict[str, Any]] | None = None,
 ) -> int:
     """The command, in the repo around `cwd`."""
     repo_root = git.toplevel(cwd)
@@ -133,6 +149,10 @@ def run_prune(
     github = GhCliGitHub(owner, repo)
     config = load_repo_config(repo_root)
     if not apply:  # a dry run only reads
-        return prune(repo_root, config, github, apply=apply, changed=changed, say=say)
+        return prune(
+            repo_root, config, github, apply=apply, changed=changed, say=say, report=report
+        )
     with lock.repo_lock(repo_root, command="prune", say=say):
-        return prune(repo_root, config, github, apply=apply, changed=changed, say=say)
+        return prune(
+            repo_root, config, github, apply=apply, changed=changed, say=say, report=report
+        )

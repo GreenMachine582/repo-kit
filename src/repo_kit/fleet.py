@@ -127,7 +127,9 @@ def failed(results: Sequence[RepoResult]) -> bool:
     return any(r.status is Status.FAIL for r in results)
 
 
-def _finish(results: list[RepoResult], say: Say) -> int:
+def _finish(results: list[RepoResult], say: Say, found: list[RepoResult] | None = None) -> int:
+    if found is not None:
+        found.extend(results)
     say(render(results))
     return 1 if failed(results) else 0
 
@@ -140,17 +142,18 @@ _NAMES_SHOWN = 4
 
 def _run_doctor_json(path: Path) -> tuple[int, str]:
     """`rk doctor --json` for the checkout at `path`: its exit code and its one document."""
-    lines: list[str] = []
-    code = doctor.run_doctor(path, as_json=True, say=lines.append)
-    return code, "\n".join(lines)
+    found = doctor.run_checks(path)
+    failures = doctor.failures(found)
+    document = output.envelope("doctor", not failures, [], doctor.result(found), failures)
+    return (1 if failures else 0), json.dumps(document)
 
 
 def summarise_doctor(text: str) -> tuple[Status, str]:
-    """A repo's row from `rk doctor --json`. Reads only `ok`, and each check's `name` and
+    """A repo's row from `rk doctor --json`. Reads only each check's `name` and
     `status`, so a document that gains keys still reads."""
     try:
         document = json.loads(text)
-        found = [(c["name"], c["status"]) for c in document["checks"]]
+        found = [(c["name"], c["status"]) for c in document["result"]["checks"]]
     except (ValueError, KeyError, TypeError) as exc:
         raise RkError(f"doctor's output wasn't the document expected ({exc!r})") from exc
     failing = [n for n, s in found if s == "FAIL"]
@@ -172,15 +175,17 @@ def run_doctor(
     *,
     runner: DoctorRunner = _run_doctor_json,
     say: Say = print,
+    found: list[RepoResult] | None = None,
 ) -> int:
-    """`rk fleet doctor`: `rk doctor` in every repo, one row each. Read-only."""
+    """`rk fleet doctor`: `rk doctor` in every repo, one row each. Read-only. `found`, if given,
+    gets the rows."""
 
     def one(slug: str, path: Path) -> RepoResult:
         _code, text = runner(locate(slug, path))
         status, detail = summarise_doctor(text)
         return RepoResult(slug, status, detail)
 
-    return _finish(_each(select(user_config, only), one), say)
+    return _finish(_each(select(user_config, only), one), say, found)
 
 
 # --- sync --check --------------------------------------------------------------------------
@@ -192,9 +197,11 @@ def run_sync_check(
     *,
     templates: Path | None = None,
     say: Say = print,
+    found: list[RepoResult] | None = None,
 ) -> int:
     """`rk fleet sync --check`: is each repo's checkout what its pinned version renders? Writes
-    nothing. A pin that trails this rk is a failure too: `rk fleet upgrade` moves it."""
+    nothing. A pin that trails this rk is a failure too: `rk fleet upgrade` moves it. `found`, if
+    given, gets the rows."""
 
     def one(slug: str, path: Path) -> RepoResult:
         root = locate(slug, path)
@@ -213,7 +220,7 @@ def run_sync_check(
             paths.append(f"{files.LOCK_NAME} (stale)")
         return RepoResult(slug, Status.FAIL, "out of sync: " + ", ".join(paths))
 
-    return _finish(_each(select(user_config, only), one), say)
+    return _finish(_each(select(user_config, only), one), say, found)
 
 
 # --- configure -----------------------------------------------------------------------------
@@ -381,13 +388,14 @@ def run_upgrade(
     templates: Path | None = None,
     resolve_sha: bootstrap.ShaResolver | None = None,
     say: Say = print,
+    found: list[RepoResult] | None = None,
 ) -> int:
     """`rk fleet upgrade`: move every repo's pin to this rk's release, one PR each.
 
     A dry run by default: it plans each upgrade in a scratch worktree and writes nothing.
     `--apply` pushes `chore/upgrade-<version>` and opens the PR (ready, to the repo's base) with the
     same files `rk upgrade` writes. A repo with an open upgrade PR, or already at this release, is
-    left alone, so a re-run only finishes what's left.
+    left alone, so a re-run only finishes what's left. `found`, if given, gets the rows.
     """
 
     def one(slug: str, path: Path) -> RepoResult:
@@ -397,7 +405,7 @@ def run_upgrade(
         )  # fmt: skip
 
     results = _each(select(user_config, only), one)
-    code = _finish(results, say)
+    code = _finish(results, say, found)
     if not apply and any(r.status is Status.PLAN for r in results):
         say("Dry run: nothing was written. Re-run with --apply to open these PRs.")
     return code
@@ -418,6 +426,21 @@ def list_document(results: Sequence[RepoResult], paths: dict[str, Path]) -> dict
         if r.status is Status.FAIL
     ]
     return output.envelope("fleet list", not errors, [], {"repos": repos}, errors)
+
+
+def run_document(results: Sequence[RepoResult]) -> tuple[dict[str, Any], list[Problem]]:
+    """The `result` and findings of `rk fleet doctor|sync|upgrade --json`: one row per repo, and
+    one `repo_failed` error for each that is FAIL."""
+    rows = [{"slug": r.slug, "status": str(r.status), "detail": r.detail} for r in results]
+    errors = [
+        Problem("repo_failed", f"{r.slug}: {r.detail}") for r in results if r.status is Status.FAIL
+    ]
+    return {"repos": rows}, errors
+
+
+def opened(results: Sequence[RepoResult]) -> list[str]:
+    """What `rk fleet upgrade --apply` changed: each PR it opened."""
+    return [f"{r.slug}: PR {r.detail}" for r in results if " opened: " in r.detail]
 
 
 def run_list(user_config: UserConfig, say: Say = print, as_json: bool = False) -> int:

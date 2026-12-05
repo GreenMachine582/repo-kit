@@ -37,7 +37,7 @@ jobs:
       - run: ruff check .
       - run: ruff format --check .
       - run: mypy
-      - run: pytest
+      - run: pytest --cov
 
   # Windows is the slow runner, and sessions here already run the full suite on Windows before each commit
   # (CLAUDE.md). So it runs on release PRs (into main) and after each merge to dev, not on every PR into dev. A job
@@ -57,6 +57,25 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: mypy
       - run: pytest
+
+  # A broken starter must not ship: PRs into main (the dev-to-main PR and release PRs) and each merge to dev also run
+  # each starter's own checks (uv sync, ruff, mypy, pytest), which needs uv and the network. The same gate as the
+  # Windows job; skipped elsewhere, and not a required check.
+  test-starters:
+    name: test (starters)
+    if: github.event_name == 'push' || github.base_ref == 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: pip install uv -e ".[dev]"
+      - run: pytest tests/unit/test_starters.py
+        env:
+          RK_SLOW_TESTS: "1"
 
   # A slim image with no gh, running as root on a checkout another uid owns, as in MC's container. Pinned by digest
   # (zizmor): python:3.12-slim-bookworm, the linux/amd64 and arm64 index as of 2026-11-30. Bump it by hand.
@@ -119,7 +138,7 @@ jobs:
         with:
           node-version: "22"
       # An exact version, installed only to run `claude plugin validate`; there is no lockfile to use.
-      - run: npm install --global @anthropic-ai/claude-code@2.1.319 # zizmor: ignore[adhoc-packages]
+      - run: npm install --global @anthropic-ai/claude-code@2.1.319 # zizmor: ignore[adhoc-packages] -- exact version, only to validate the plugin; no lockfile exists
       - name: Validate the marketplace and the plugin (manifest and skills)
         run: |
           claude plugin validate .
