@@ -1,0 +1,25 @@
+# This repo's open work. rk reads it; `rk tasks render` writes the open tasks into TODO.md.
+# `rk install` seeded this file once and never touches it again: it is yours from here on.
+#
+# Lifecycle (docs/tasks.md#lifecycle in repo-kit:
+# https://github.com/GreenMachine582/repo-kit/blob/main/docs/tasks.md#lifecycle):
+#   1. Add: the lead adds a task, in its phase, with its acceptance lines.
+#   2. Work: a worker starts it with `rk wt start --task <id>` and ships one PR. Workers never edit this file.
+#   3. Mark: once the PR merges, the lead sets `status = "done"` and runs `rk tasks render`.
+#   4. Prune: after a release, the lead removes the done tasks it shipped, and any phase left empty.
+#
+# Check it with `rk tasks check`. Every key: https://github.com/GreenMachine582/repo-kit/blob/main/docs/tasks.md
+
+schema = 1
+
+[phases.start]
+title = "Getting started"
+order = 1
+done_when = "the repo's real work is listed here"
+
+[[tasks]]
+id = "plan-first-tasks"
+title = "Replace this seeded task with the repo's real work"
+type = "chore"
+phase = "start"
+owner = "you"
