@@ -3,7 +3,8 @@
 # 🌳 Worktrees
 
 **One branch = one worktree = one Claude session**, each with its own environment, outside OneDrive. The plugin's
-skills (`worktree-start`, `worktree-sync`, `worktree-done`) are thin wrappers around these commands; `rk wt list`
+skills (`worktree-start`, `worktree-sync`, `worktree-done`) are thin wrappers around these commands, and `next-task` and
+`open-pr` (configured by `[plugin]`, see [configuration.md](configuration.md#plugin)) pick up a task and open its PR; `rk wt list`
 shows every worktree at a glance.
 
 `start`, `sync`, `done` and `list` take `--json`: one `rk/1` document on stdout, with setup and check output sent to
