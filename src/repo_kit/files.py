@@ -953,15 +953,17 @@ def run_sync(
     adopt: bool = False,
     confirm: Callable[[str], bool] | None = None,
     resolve_sha: Callable[[str], str] | None = None,
+    found: dict[str, bool] | None = None,
 ) -> int:
     """The command. Returns the exit code: 1 when `--check` finds drift, or finds the callers not
     pinned by commit. A writing sync with no recorded commit for the pin resolves it (through
-    `resolve_sha`, as `install` does) and records it; `--check` never resolves, it fails."""
+    `resolve_sha`, as `install` does) and records it; `--check` never resolves, it fails.
+    `found`, if given, gets `in_sync` and `ref_pinned` from a `--check`."""
     git.require_version(cwd)
     if check:  # a read: no lock
-        return _run_sync(cwd, check, changed, say, root, adopt, confirm, resolve_sha)
+        return _run_sync(cwd, check, changed, say, root, adopt, confirm, resolve_sha, found)
     with lock.repo_lock(cwd, command="sync", say=say):
-        return _run_sync(cwd, check, changed, say, root, adopt, confirm, resolve_sha)
+        return _run_sync(cwd, check, changed, say, root, adopt, confirm, resolve_sha, found)
 
 
 def _run_sync(
@@ -973,6 +975,7 @@ def _run_sync(
     adopt: bool,
     confirm: Callable[[str], bool] | None,
     resolve_sha: Callable[[str], str] | None,
+    found: dict[str, bool] | None = None,
 ) -> int:
     repo_root = git.toplevel(cwd)
     config = load_repo_config(repo_root)
@@ -999,6 +1002,8 @@ def _run_sync(
         )
     say(summary(plan, update_diffs=check))
     if check:
+        if found is not None:
+            found.update(in_sync=not plan.drifted, ref_pinned=not unpinned)
         if plan.drifted:
             say("Out of sync with repo-kit: run `rk sync` and commit the result.")
             return 1

@@ -22,6 +22,17 @@ exit-code contract. Nothing needs scraping from text.
 | `rk tasks show <id> --json` | [tasks-show.json](../src/repo_kit/schemas/tasks-show.json) |
 | `rk tasks next --json` | [tasks-next.json](../src/repo_kit/schemas/tasks-next.json) |
 | `rk tasks render [--check] --json` | [tasks-render.json](../src/repo_kit/schemas/tasks-render.json) |
+| `rk fleet doctor\|sync --check\|upgrade [--apply] --json` | [fleet-run.json](../src/repo_kit/schemas/fleet-run.json) |
+| `rk doctor --json` | [doctor.json](../src/repo_kit/schemas/doctor.json) |
+| `rk status --json` | [status.json](../src/repo_kit/schemas/status.json) |
+| `rk sync --check --json` | [sync-check.json](../src/repo_kit/schemas/sync-check.json) |
+| `rk github diff --json` | [github-diff.json](../src/repo_kit/schemas/github-diff.json) |
+| `rk branches prune [--apply] --json` | [branches-prune.json](../src/repo_kit/schemas/branches-prune.json) |
+| `rk check commits <range> --json` | [check-commits.json](../src/repo_kit/schemas/check-commits.json) |
+| `rk check commit-msg <file> --json` | [check-commit-msg.json](../src/repo_kit/schemas/check-commit-msg.json) |
+| `rk check pr-title <title> --json` | [check-pr-title.json](../src/repo_kit/schemas/check-pr-title.json) |
+| `rk check pre-commit --json` | [check-pre-commit.json](../src/repo_kit/schemas/check-pre-commit.json) |
+| `rk new <name> --starter <kind> --json` | [new.json](../src/repo_kit/schemas/new.json) |
 
 `wt start`'s `result` has `branch`, `task` (the id when started with `--task`, else null), `path`, `base` and
 `start_point`, plus `existed` (true when `--if-missing` returned
@@ -37,8 +48,14 @@ with errors makes every `rk tasks` command exit 1 with `ok` false, and its `resu
 warnings. A bad argument (`unknown_task`, or an unknown `--phase`) exits 1 with `result` null. See
 [tasks.md](tasks.md).
 
-`rk doctor --json` and `rk status --json` keep their own `schema_version: 1` documents for now. Moving them, and the
-other commands, onto the envelope is planned (see [TODO.md](../TODO.md)).
+`rk doctor --json` and `rk status --json` used to print their own `schema_version: 1` documents. They now print the
+`rk/1` envelope: `ok` and the checks moved under `result`, and `error` became `errors[]`. This is a breaking change
+for anything that parsed the old shape.
+
+The check commands (`doctor`, `sync --check`, `github diff`, `check *`), `branches prune` and `fleet doctor|sync|upgrade` put what they found in
+`result` and exit 1 with `ok` false when it is a failure, with one entry in `errors` per finding: the `result` is
+still there, so a caller can read the details. `sync --json` needs `--check`, and `github apply` has no `--json`: it
+asks first.
 
 ## The envelope
 
@@ -112,11 +129,18 @@ The same codes apply without `--json`, where the message goes to stderr.
 | `task_file_missing` | `tasks *`, when `[tasks].file` names a file that isn't there |
 | `unknown_task` | `tasks show`, `wt start --task` |
 | `render_no_markers` | `tasks render` and `tasks check`, when the `[tasks].render` file exists without the tasks block (or with broken markers): nothing is written |
-| `render_out_of_sync` | `tasks render --check` and `tasks check`, when the `[tasks].render` file differs from the task file |
+| `render_out_of_sync` | `tasks render --check`, `tasks check` and `check pre-commit`, when the `[tasks].render` file differs from the task file |
 | `task_not_ready` | `wt start --task`, when the task's derived state isn't `ready` (the message names it) |
 | `usage` | `wt start`, from the library, when a branch and a task are both given or neither. On the command line it is a usage error (exit 2) |
 | `shipped_not_marked`, `path_missing`, `depends_on_dropped`, `stale_task`, `idle_claim`, `prune_after_release` | `tasks *`, as warnings in `result.warnings`, never in `errors` |
 | `release_due` | `tasks check` only, as a warning in `result.warnings` |
+| `doctor_failed` | `doctor`, `status`: one per failed check | |
+| `out_of_sync`, `not_ref_pinned` | `sync --check` | |
+| `github_differs` | `github diff` | |
+| `prune_failed` | `branches prune --apply`, when a deletion was refused | |
+| `bad_commit_header` | `check commits`, `check commit-msg` | |
+| `bad_pr_title` | `check pr-title` | |
+| `repo_failed` | `fleet doctor`, `fleet sync`, `fleet upgrade`: one per repo whose row is FAIL | |
 | `repo_exists`, `dest_not_empty` | `new` | pick another name or folder |
 | `uv_missing` | `new` (exit 3) | |
 | `repo_unusable` | `fleet list` (one per repo that isn't its checkout) | |

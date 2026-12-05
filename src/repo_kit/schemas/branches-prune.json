@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "rk/1/branches-prune",
+  "title": "result of rk branches prune",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "applied",
+    "branches"
+  ],
+  "properties": {
+    "applied": {
+      "type": "boolean"
+    },
+    "branches": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "where",
+          "name",
+          "reason",
+          "outcome"
+        ],
+        "properties": {
+          "where": {
+            "enum": [
+              "local",
+              "origin"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "kept",
+              "would_delete",
+              "deleted",
+              "failed"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

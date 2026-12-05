@@ -4,16 +4,24 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 
 import pytest
 from fakes import FakeGitHub, FakeRepoCreator
 from harness import git
+from jsonschema import Draft202012Validator
 
 import repo_kit
 from repo_kit import bootstrap, new
 from repo_kit import git as rkgit
 from repo_kit.cli import main
 from repo_kit.errors import RkError
+
+SCHEMAS = Path(repo_kit.__file__).parent / "schemas"
+
+
+def validator(name):
+    return Draft202012Validator(json.loads((SCHEMAS / name).read_text(encoding="utf-8")))
 
 
 @pytest.fixture(autouse=True)
@@ -171,6 +179,8 @@ def test_the_command_in_unattended_mode_emits_the_envelope_and_never_applies(
     out = capfd.readouterr().out
     doc = json.loads(out)
 
+    validator("envelope.json").validate(doc)
+    validator("new.json").validate(doc["result"])
     assert code == 0 and doc["command"] == "new" and doc["ok"] is True
     assert doc["result"]["pr"] == 1 and doc["result"]["configured"] is False
     assert any("rk github apply" in s for s in doc["result"]["next_steps"])
@@ -183,4 +193,6 @@ def test_a_refusal_is_an_error_envelope(world, capfd):
     )
 
     doc = json.loads(capfd.readouterr().out)
+    validator("envelope.json").validate(doc)
     assert code == 1 and doc["ok"] is False and doc["errors"][0]["code"] == "refused"
+    assert doc["result"] is None

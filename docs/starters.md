@@ -61,4 +61,6 @@ With `--json` the document is `command: "new"`, with `owner`, `name`, `starter`,
 ## Testing
 
 `tests/unit/test_starters.py` renders each starter and checks no placeholder is left. With `RK_SLOW_TESTS=1` it also
-runs `uv sync`, ruff, mypy and pytest inside each rendered starter (needs `uv` and the network).
+runs `uv sync`, ruff, mypy and pytest inside each rendered starter (needs `uv` and the network). CI's
+`test (starters)` job runs it that way on PRs into `main` (the dev-to-main PR and release PRs) and on each merge to
+`dev`, so a broken starter can't ship.
