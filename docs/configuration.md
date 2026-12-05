@@ -55,6 +55,11 @@ stale_days = 90                   # warn on an open or blocked task not edited f
 idle_claim_days = 14              # warn on a task in progress whose branch hasn't moved for this long; 0 = off
 release_every = 5                 # warn release_due at this many feat/fix commits since the latest tag; 0 = off
 
+[plugin]
+read = ["CLAUDE.md", "docs/architecture.md"]   # files next-task reads before it plans
+audit = ["No source writes outside executor.py"]  # rules open-pr audits the diff against
+owner = "lead"                    # next-task takes tasks for lead (and any), you, or any
+
 [extras]
 use_local_gth = true
 gth_packages = ["greentechhub-core", "greentechhub-fastapi"]
@@ -74,6 +79,7 @@ gth_packages = ["greentechhub-core", "greentechhub-fastapi"]
 | `[update_prs]` | `update-prs` ([pr-updates.md](pr-updates.md)) |
 | `[worktree]` | `wt start` (`setup`), `wt sync` (`check`), `wt done` (`env_dirs`) ([worktrees.md](worktrees.md)) |
 | `[tasks]` | `rk tasks` reads `file`, and `rk tasks render` writes the block in `render`. Spelling out the table also makes `pr-checks / tasks` a required check ([tasks.md](tasks.md)) |
+| `[plugin]` | The `next-task` and `open-pr` skills of the repo-kit plugin ([worktrees.md](worktrees.md)) |
 | `[extras]` | Opt-in templates. `use_local_gth` is accepted, but adds nothing until the `use-local-gth` extra is built (a Future item) |
 | `[overrides]` | Per-file ownership changes. A file set to `unmanaged` is left alone; `doctor` warns about each one |
 
@@ -92,6 +98,16 @@ In the task file, a phase also takes an optional `summary` (Markdown, rendered u
 
 With no `[tasks]` table and no file, `rk tasks` reports "no task file" and exits 0. A `[tasks]` table that points at
 a missing file is an error (`task_file_missing`). See [tasks.md](tasks.md).
+
+### `[plugin]`
+
+| Key | |
+|---|---|
+| `read` | Files `next-task` reads before it plans; default `["CLAUDE.md"]`. Plain relative paths (the `[tasks]` rule) |
+| `audit` | Rules `open-pr` checks the diff against, one sentence each, such as "No source writes outside `executor.py`"; default none. Free text, which the skill reads: it is not run as a command |
+| `owner` | Whose tasks `next-task` takes, passed to `rk tasks next --owner`: `lead` (default, which includes `any`), `you` or `any` |
+
+Both skills only read this table. It doesn't make `pr-checks / tasks` required, unlike `[tasks]`.
 
 ### `[project].extra_files`
 

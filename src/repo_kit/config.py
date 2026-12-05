@@ -154,6 +154,20 @@ class TasksConfig:
     release_every: int = 5
 
 
+# Who `next-task` may take work for (`rk tasks next --owner`).
+PLUGIN_OWNERS = ("lead", "you", "any")
+
+
+@dataclass(frozen=True)
+class PluginConfig:
+    # Files the plugin's `next-task` skill reads before it plans: plain relative paths.
+    read: tuple[str, ...] = ("CLAUDE.md",)
+    # Rules the `open-pr` skill audits the diff against, one sentence each ("" list = none).
+    audit: tuple[str, ...] = ()
+    # `rk tasks next --owner`: which owner's tasks `next-task` picks up.
+    owner: str = "lead"
+
+
 @dataclass(frozen=True)
 class OverridesConfig:
     # Path -> ownership mode. "unmanaged" is the only mode an override can set.
@@ -172,6 +186,7 @@ class RepoConfig:
     worktree: WorktreeConfig = field(default_factory=WorktreeConfig)
     extras: ExtrasConfig = field(default_factory=ExtrasConfig)
     tasks: TasksConfig = field(default_factory=TasksConfig)
+    plugin: PluginConfig = field(default_factory=PluginConfig)
     overrides: OverridesConfig = field(default_factory=OverridesConfig)
     # Whether `.repo-kit.toml` spells out a `[tasks]` table: set by the parser, never a config key.
     # The rulesets require `pr-checks / tasks` only for a repo that opted in.
@@ -321,6 +336,21 @@ def _check_tasks(tasks: TasksConfig, source: Path) -> None:
             )
 
 
+def _check_plugin(plugin: PluginConfig, source: Path) -> None:
+    for entry in plugin.read:
+        if not plain_relative_path(entry):
+            raise ConfigError(
+                f"{source}: `plugin.read` entry {entry!r} must be a plain relative file path: no "
+                "absolute path, `.` or `..`, pattern or `:`, and not `.git`"
+            )
+    for rule in plugin.audit:
+        if not rule.strip():
+            raise ConfigError(f"{source}: `plugin.audit` entries can't be empty")
+    if plugin.owner not in PLUGIN_OWNERS:
+        known = ", ".join(f'"{o}"' for o in PLUGIN_OWNERS)
+        raise ConfigError(f"{source}: `plugin.owner` must be one of {known}")
+
+
 def _check_extra_file(entry: ExtraFile, source: Path) -> None:
     """`[project].extra_files` ends up in `release-please-config.json`, so each must be a plain
     relative path (release-please resolves it from the repo root) and a type it understands."""
@@ -359,6 +389,7 @@ def parse_repo_config(data: dict[str, Any], source: Path) -> RepoConfig:
     for entry in config.worktree.env_dirs:
         _check_env_dir(entry, source)
     _check_tasks(config.tasks, source)
+    _check_plugin(config.plugin, source)
     object.__setattr__(config, "tasks_set", "tasks" in data)
     for path, mode in config.overrides.files.items():
         if mode != "unmanaged":
