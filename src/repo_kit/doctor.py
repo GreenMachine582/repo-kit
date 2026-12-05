@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import subprocess
 import sys
 from collections.abc import Callable
@@ -20,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 import repo_kit
-from repo_kit import bootstrap, files, git, github_config
+from repo_kit import bootstrap, engine, files, git, github_config
 from repo_kit.config import (
     REPO_CONFIG_NAME,
     RepoConfig,
@@ -415,6 +416,20 @@ def _plugin_installed(home: Path | None) -> bool | None:
     return bootstrap.PLUGIN in plugins if isinstance(plugins, dict) else None
 
 
+def check_rk_path(uv: engine.Uv, which: Callable[[str], str | None] = shutil.which) -> Check:
+    """WARN when the rk first on PATH isn't the one uv installed (an activated venv, say), naming
+    both: `rk upgrade` installs into uv's folder, so a shadowing rk runs the old release."""
+    mismatch = engine.path_mismatch(uv, which)
+    if mismatch is None:
+        return _ok("rk-path", "rk on PATH is the one uv installed (or there is none to compare)")
+    found, installed = mismatch
+    return _warn(
+        "rk-path",
+        "the rk on PATH isn't the one uv installed",
+        f"on PATH: {found}\nuv's:    {installed}\n{engine.mismatch_text(found, installed)}",
+    )
+
+
 def check_commit_signing(repo_root: Path, config: RepoConfig) -> Check:
     """With `[rulesets].require_signatures`, the dev and main rulesets refuse unsigned commits, so
     a PR made from this machine can't merge unless git signs what it commits here."""
@@ -670,6 +685,7 @@ def doctor(
     sops: Sops | None = None,
     today: date | None = None,
     release_sha: Callable[[str], str] | None = None,
+    uv: engine.Uv | None = None,
 ) -> list[Check]:
     """Every check, in report order. Reads only: nothing is written, fetched or pushed. (With
     `release_sha`, one `git ls-remote` asks repo-kit's remote where the release tag points.)
@@ -678,6 +694,8 @@ def doctor(
     """
     sops = sops or SopsCli()
     checks = [check_tools(repo_root, gh_version or installed_gh_version, sops.version)]
+    if uv is not None:
+        checks.append(check_rk_path(uv))
 
     repo_check, config, pin_matches = check_repo_config(repo_root)
     if user_config is None:
@@ -792,7 +810,7 @@ def run_checks(cwd: Path) -> list[Check]:
         github, setup = NoGitHub(), None
     return doctor(
         repo_root, owner, repo, github, setup, user_source=user_config_path(),
-        release_sha=git.resolve_release_sha,
+        release_sha=git.resolve_release_sha, uv=engine.UvCli(),
     )  # fmt: skip
 
 

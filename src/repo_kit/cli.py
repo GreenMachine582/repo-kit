@@ -248,15 +248,55 @@ def _install(args: argparse.Namespace) -> int:
     return 0
 
 
+def _problems(document: dict[str, Any] | None) -> list[Problem]:
+    errors = (document or {}).get("errors") or []
+    return [
+        Problem(e.get("code", "error"), e.get("message", ""), e.get("override"))
+        for e in errors
+        if isinstance(e, dict)
+    ]
+
+
 def _upgrade(args: argparse.Namespace) -> int:
-    from repo_kit import bootstrap
+    from repo_kit import bootstrap, engine
+
+    def run(changed: list[str], say: Callable[[str], None]) -> Any:
+        return bootstrap.run_upgrade(
+            Path.cwd(), args.version, changed=changed, say=say, latest=args.latest,
+            uv=engine.UvCli(),
+        )  # fmt: skip
+
+    if args.json:
+
+        def work(
+            changed: list[str], say: Callable[[str], None]
+        ) -> tuple[dict[str, Any] | None, list[Problem]]:
+            outcome = run(changed, say)
+            if isinstance(outcome, engine.Delegated):
+                doc = outcome.document or {}
+                changed.extend(doc.get("changed", []))
+                return doc.get("result"), _problems(doc)
+            return (
+                {
+                    "current": outcome.current,
+                    "target": outcome.target,
+                    "files": list(outcome.files),
+                },
+                [],
+            )
+
+        return output.run_json("upgrade", work)
 
     changed: list[str] = []
+    code = 0
     try:
-        bootstrap.run_upgrade(Path.cwd(), args.version, changed=changed)
+        outcome = run(changed, print)
+        if isinstance(outcome, engine.Delegated):
+            changed.extend((outcome.document or {}).get("changed", []))
+            code = outcome.code
     finally:
         _print_changes(changed)
-    return 0
+    return code
 
 
 def _bootstrap(args: argparse.Namespace) -> int:
@@ -459,6 +499,44 @@ def _fleet_list_json() -> int:
         return exc.exit_code
 
 
+def _fleet_engine(args: argparse.Namespace) -> int | None:
+    """`rk fleet upgrade <version>|--latest` when this rk isn't that release: install it once,
+    then run the fleet upgrade with the installed rk. None when this rk is the one to use."""
+    from repo_kit import engine, files, github
+
+    target = engine.target_version(args.version, args.latest, github.latest_release)
+    running = __version__
+    if target is None or running in (files.UNRELEASED, target):
+        return None
+    uv = engine.UvCli()
+    if mismatch := engine.path_mismatch(uv):
+        print(f"warning: {engine.mismatch_text(*mismatch)}", file=sys.stderr)
+    tail = ["fleet", "upgrade", target]
+    tail += ["--apply"] if args.apply else []
+    for slug in args.repo:
+        tail += ["--repo", slug]
+    own: list[str] = []
+    if args.json:
+
+        def work(
+            changed: list[str], say: Callable[[str], None]
+        ) -> tuple[dict[str, Any] | None, list[Problem]]:
+            outcome = engine.install_and_run(
+                target, [*tail, "--json"], cwd=Path.cwd(), changed=changed, uv=uv, capture=True,
+                say=say,
+            )  # fmt: skip
+            doc = outcome.document or {}
+            changed.extend(doc.get("changed", []))
+            return doc.get("result"), _problems(doc)
+
+        return output.run_json("fleet upgrade", work)
+    outcome = engine.install_and_run(
+        target, tail, cwd=Path.cwd(), changed=own, uv=uv, capture=False
+    )
+    _print_changes(own)
+    return outcome.code
+
+
 def _fleet_json(action: str, args: argparse.Namespace) -> int:
     from repo_kit import fleet, git
     from repo_kit.config import load_user_config
@@ -492,6 +570,10 @@ def _fleet(action: str) -> Handler:
         from repo_kit import fleet, git
         from repo_kit.config import load_user_config
 
+        if action == "upgrade":
+            delegated = _fleet_engine(args)
+            if delegated is not None:
+                return delegated
         if action == "list" and args.json:
             return _fleet_list_json()
         if action != "configure" and args.json:
@@ -557,6 +639,14 @@ def _add_fleet(sub: SubParsers) -> None:
         help="one rk upgrade PR per repo (a dry run without --apply)",
     )
     upgrade.add_argument("--apply", action="store_true", help="push the branches and open the PRs")
+    upgrade.add_argument(
+        "version",
+        nargs="?",
+        help="vX.Y.Z; installs that rk with uv once when it isn't the running one",
+    )
+    upgrade.add_argument(
+        "--latest", action="store_true", help="the newest repo-kit release (asks GitHub)"
+    )
     upgrade.set_defaults(handler=_fleet("upgrade"))
 
 
@@ -866,10 +956,17 @@ def _add_setup_side(sub: SubParsers) -> None:
     bootstrap.set_defaults(handler=_bootstrap)
 
     upgrade = sub.add_parser(
-        "upgrade", help="move the version pin to this rk's release and re-render"
+        "upgrade",
+        parents=[JSON_FLAG],
+        help="move the version pin to this rk's release and re-render",
     )
     upgrade.add_argument(
-        "version", nargs="?", help="vX.Y.Z, which must be this rk's release; defaults to it"
+        "version",
+        nargs="?",
+        help="vX.Y.Z; installs that rk with uv when it isn't the running one. Defaults to this rk",
+    )
+    upgrade.add_argument(
+        "--latest", action="store_true", help="the newest repo-kit release (asks GitHub)"
     )
     upgrade.set_defaults(handler=_upgrade)
 

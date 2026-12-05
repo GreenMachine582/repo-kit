@@ -580,6 +580,17 @@ class GhCliGitHub:
         )
 
 
+def latest_release() -> str:
+    """The tag of repo-kit's newest published release (`vX.Y.Z`), by `gh api`. Public data, so
+    any `gh` login will do."""
+    gh = GhCliGitHub("GreenMachine582", "repo-kit")
+    data = gh._api(f"{gh._repo}/releases/latest")
+    tag = data.get("tag_name") if isinstance(data, dict) else None
+    if not isinstance(tag, str) or not tag:
+        raise GitHubError("repo-kit's latest release has no tag_name")
+    return tag
+
+
 class GhCliRepoCreator:
     """`RepoCreator` backed by the `gh` CLI."""
 
