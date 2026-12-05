@@ -318,6 +318,9 @@ def _check_json(kind: str, args: argparse.Namespace) -> int:
             errors = [
                 Problem("bad_commit_header", f"{p}: {found['header']}") for p in found["problems"]
             ]
+        elif kind == "zizmor-reasons":
+            checks.run_zizmor_reasons(cwd, say=say, found=found)
+            errors = [Problem("bad_zizmor_suppression", p) for p in found["problems"]]
         else:
             checks.run_pr_title(cwd, args.title, author=args.author, say=say, found=found)
             errors = [Problem("bad_pr_title", found["problem"])] if found["problem"] else []
@@ -340,6 +343,8 @@ def _check(kind: str) -> Handler:
             return checks.run_commits(Path.cwd(), args.range)
         if kind == "commit-msg":
             return checks.run_commit_msg(Path.cwd(), Path(args.file))
+        if kind == "zizmor-reasons":
+            return checks.run_zizmor_reasons(Path.cwd())
         return checks.run_pr_title(Path.cwd(), args.title, author=args.author)
 
     return handler
@@ -735,6 +740,12 @@ def _add_pr_side(sub: SubParsers) -> None:
         "--author", help="the PR author's login, from the event; Dependabot's PRs are exempt"
     )
     title.set_defaults(handler=_check("pr-title"))
+    zizmor = check_sub.add_parser(
+        "zizmor-reasons",
+        parents=[JSON_FLAG],
+        help="check zizmor suppressions give a reason and no audit is disabled",
+    )
+    zizmor.set_defaults(handler=_check("zizmor-reasons"))
 
 
 def _add_setup_side(sub: SubParsers) -> None:

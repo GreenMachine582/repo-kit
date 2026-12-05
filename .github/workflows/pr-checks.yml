@@ -61,7 +61,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      # Only for `.repo-kit.toml`, which sets `[checks].pr_title`.
+      # The merge ref: `.repo-kit.toml` sets `[checks].pr_title`, and the zizmor-reasons step reads the workflows.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: repo
@@ -75,6 +75,15 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+      - name: zizmor suppressions give a reason, and no audit is switched off
+        working-directory: repo
+        env:
+          PYTHONPATH: ${{ github.workspace }}/repo-kit/src
+        run: |
+          if ! python -P -m repo_kit check zizmor-reasons; then
+            echo "Add \`-- why\` after each zizmor ignore, and drop any \`disable: true\` from .github/zizmor.yml. See repo-kit's docs/checks-and-release.md." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
       - name: The PR title follows the repo's title rule
         working-directory: repo
         env:
@@ -126,7 +135,8 @@ jobs:
       contents: read
     steps:
       # Only the consumer's own workflows: zizmor needs nothing from repo-kit, and runs offline, so it needs no token.
-      # Findings are fixed in the workflow, or silenced with a `# zizmor: ignore[rule]` comment or `.github/zizmor.yml`.
+      # Findings are fixed in the workflow, or silenced on their own line with a reasoned ignore comment (the
+      # `zizmor-reasons` step of pr-title checks it). The version is pinned with hashes: docs/checks-and-release.md.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: repo
@@ -134,12 +144,18 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - run: pip install zizmor==1.32.0
+      # The wheel for ubuntu-latest (manylinux x86_64) by hash, from PyPI's JSON API. Bump both together.
+      - name: Install zizmor 1.32.0, by hash
+        env:
+          ZIZMOR_SHA256: 84a6acb975accc13408786a2bd274b572537ca19c933ebbc13e78f3988562071
+        run: |
+          echo "zizmor==1.32.0 --hash=sha256:${ZIZMOR_SHA256}" > "${RUNNER_TEMP}/zizmor-requirements.txt"
+          pip install --require-hashes --only-binary :all: -r "${RUNNER_TEMP}/zizmor-requirements.txt"
       - name: The workflows have no security findings
         working-directory: repo
         run: |
           if ! zizmor --offline .github/workflows; then
-            echo "Fix the zizmor findings listed in the log above, or silence one with \`# zizmor: ignore[rule]\`. See repo-kit's docs/troubleshooting.md." >> "$GITHUB_STEP_SUMMARY"
+            echo "Fix the zizmor findings listed in the log above, or silence one on its own line with a reasoned ignore comment. See repo-kit's docs/troubleshooting.md." >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
 

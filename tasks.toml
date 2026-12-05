@@ -126,6 +126,7 @@ title = "docs/containers.md: the MC image must install the repo-kit plugin"
 type = "docs"
 phase = "v0-6"
 owner = "lead"
+status = "done"
 paths = ["docs/containers.md"]
 summary = """
 A plugin that is enabled in `.claude/settings.json` but not installed for the user is skipped silently, so an agent in
@@ -145,6 +146,7 @@ title = "Plugin next-task and open-pr skills, with a [plugin] table"
 type = "feat"
 phase = "v0-7"
 owner = "lead"
+status = "done"
 paths = ["plugins/repo-kit"]
 summary = """
 Built on `rk tasks next --json`, `rk wt start --task` and `branch.<name>.rkTask`, which have shipped. They replace
@@ -163,6 +165,7 @@ title = "doctor warns when the repo-kit plugin is enabled but not installed"
 type = "feat"
 phase = "v0-7"
 owner = "lead"
+status = "done"
 paths = ["src/repo_kit/doctor.py", "docs/troubleshooting.md"]
 summary = """
 doctor's `plugin` check only reads `.claude/settings.json`. A plugin enabled there but not installed for this user is
@@ -215,11 +218,30 @@ title = "--json on the remaining commands; doctor and status on the envelope"
 type = "feat"
 phase = "v0-7"
 owner = "lead"
+status = "done"
 summary = "`sync --check`, `github diff`, `branches prune`, `check *` and `fleet doctor|sync|upgrade`."
 acceptance = [
   "Each of those commands takes --json and prints one rk/1 envelope",
   "doctor and status use the envelope",
   "Every --json output validates against src/repo_kit/schemas/",
+]
+
+[[tasks]]
+id = "release-0-7"
+title = "Release 0.7: --json, plugin skills, rk new, zizmor, coverage floor"
+type = "chore"
+phase = "v0-7"
+owner = "you"
+priority = 1
+size = "s"
+depends_on = [
+  "doctor-plugin-installed", "containers-install-plugin", "plugin-next-task-open-pr", "json-remaining-commands",
+  "seed-tasks-toml", "rk-new", "starters-ci", "zizmor-in-consumers", "coverage-and-no-shell", "deprecation-policy",
+  "architecture-consumers-mc",
+]
+acceptance = [
+  "The release PR is merged and tagged, with test (starters) green on the dev to main PR",
+  "rk github apply on repo-kit swaps its required zizmor check to pr-checks / zizmor",
 ]
 
 # --- Repo creation ---------------------------------------------------------------------------
@@ -230,6 +252,7 @@ title = "rk install seeds a first tasks.toml and the TODO.md block"
 type = "feat"
 phase = "repo-new"
 owner = "lead"
+status = "done"
 priority = 2
 size = "m"
 summary = """
@@ -268,6 +291,7 @@ title = "CI runs each starter's own checks on release PRs"
 type = "ci"
 phase = "repo-new"
 owner = "lead"
+status = "done"
 priority = 3
 size = "s"
 acceptance = ["Release PRs run tests/unit/test_starters.py with RK_SLOW_TESTS=1, so a broken starter can't ship"]
@@ -311,7 +335,56 @@ title = "zizmor in consumers (moved from Future)"
 type = "ci"
 phase = "v1-0"
 owner = "lead"
+status = "done"
 acceptance = ["Consumer repos run zizmor on their workflows through repo-kit"]
+
+[[tasks]]
+id = "zizmor-suppression-reasons"
+title = "zizmor suppressions carry a reason; no whole-audit disables"
+type = "ci"
+phase = "v1-0"
+owner = "lead"
+size = "s"
+summary = """
+From the #104 review. repo-kit's own `# zizmor: ignore[...]` lines give no reason, and nothing stops a
+`.github/zizmor.yml` from switching a whole audit off, which hides every later finding of that kind.
+"""
+acceptance = [
+  "pr-checks fails on a `# zizmor: ignore[rule]` with no reason, and on a zizmor.yml that disables a whole audit",
+  "The rule lives in checks.py and runs through rk; repo-kit's own suppressions each give a reason",
+  "docs state the convention and the scan's scope: offline, .github/workflows only",
+  "docs/rulesets.md states that a new required check is version-gated, like ZIZMOR_SINCE",
+]
+
+[[tasks]]
+id = "zizmor-hash-pinned"
+title = "pr-checks installs zizmor with pinned hashes"
+type = "ci"
+phase = "v1-0"
+owner = "lead"
+size = "s"
+summary = "From the #104 review: `pip install zizmor==<version>` runs in every consumer's CI with no hash check."
+acceptance = [
+  "The pr-checks zizmor job installs with --require-hashes",
+  "docs say how to bump the version and its hashes, since Dependabot doesn't track it",
+]
+
+[[tasks]]
+id = "drop-own-zizmor-job"
+title = "Drop repo-kit's own zizmor job once pr-checks / zizmor is required"
+type = "ci"
+phase = "v1-0"
+owner = "lead"
+size = "s"
+depends_on = ["zizmor-in-consumers"]
+summary = """
+#104 kept the old `zizmor` job in ci.yml and in [checks].required, so no PR is blocked until you run
+`rk github apply` on repo-kit, which swaps the required check to `pr-checks / zizmor`. Start this only after that.
+"""
+acceptance = [
+  "ci.yml has no zizmor job and .repo-kit.toml's [checks].required no longer lists it",
+  "repo-kit's live ruleset requires pr-checks / zizmor (checked with rk github diff)",
+]
 
 [[tasks]]
 id = "finish-phase-4"
@@ -437,6 +510,24 @@ A local Haiku-class agent first; in CI only as resolve (no GitHub credentials) â
 token), in `suggest` mode.
 """
 acceptance = ["A conflict gets a suggested resolution that is verified before anything is published"]
+
+[[tasks]]
+id = "zizmor-composite-actions"
+title = "zizmor also scans .github/actions"
+type = "ci"
+phase = "future"
+owner = "lead"
+summary = "When a consumer or starter first has composite actions; none does yet (#104 review)."
+acceptance = ["pr-checks' zizmor job audits .github/actions when the repo has one"]
+
+[[tasks]]
+id = "starters-pip-audit"
+title = "pip-audit in the Python starters' CI"
+type = "ci"
+phase = "future"
+owner = "lead"
+summary = "Dependency auditing is language-specific, so it belongs in the starters' own ci.yml, not in pr-checks."
+acceptance = ["Each Python starter's ci.yml runs pip-audit, and the rendered starter passes"]
 
 [[tasks]]
 id = "more-managed-files"

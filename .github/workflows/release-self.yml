@@ -14,7 +14,7 @@ jobs:
     permissions:
       contents: read
     # The documented local form: it resolves to this same commit, and actionlint checks it.
-    uses: ./.github/workflows/release.yml # zizmor: ignore[self-repository]
+    uses: ./.github/workflows/release.yml # zizmor: ignore[self-repository] -- repo-kit runs its own reusable release workflow, at the same commit
     with:
       client-id: ${{ vars.GTH_RELEASE_BOT_CLIENT_ID }}
       target-branch: main

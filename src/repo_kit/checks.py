@@ -212,3 +212,68 @@ def run_pr_title(
     else:
         say(f"PR title OK ({rule})")
     return 0
+
+
+# `# zizmor: ignore[rule] -- why`: zizmor honours the comment with text after it. A bare `ignore`
+# (no rule list) silences everything on the line, so it counts as having no rule.
+_ZIZMOR_IGNORE = re.compile(r"#\s*zizmor:\s*ignore\b(?P<rules>\[[^\]]*\])?(?P<rest>.*)$")
+_ZIZMOR_REASON = re.compile(r"^\s*--\s*\S")
+_ZIZMOR_DISABLE = re.compile(r"^\s*(?:[\w-]+\s*:\s*)?\{?\s*disable\s*:\s*(?:true|yes|on)\b", re.I)
+
+
+def check_zizmor_suppressions(
+    workflows: dict[str, str], zizmor_config: str | None = None
+) -> list[str]:
+    """Problems in zizmor's suppressions: a `# zizmor: ignore[rule]` comment in a workflow needs a
+    reason after `--` (`# zizmor: ignore[rule] -- why`), and `.github/zizmor.yml` may not switch a
+    whole audit off with `disable: true`. `workflows` maps a path to its text. Line-level
+    suppressions with a reason are the convention: see docs/checks-and-release.md."""
+    problems: list[str] = []
+    for path, text in sorted(workflows.items()):
+        for number, line in enumerate(text.splitlines(), 1):
+            match = _ZIZMOR_IGNORE.search(line)
+            if not match:
+                continue
+            where = f"{path}:{number}"
+            if not match["rules"] or match["rules"] == "[]":
+                problems.append(
+                    f"{where}: `zizmor: ignore` must name the rule: ignore[rule] -- why"
+                )
+            elif not _ZIZMOR_REASON.match(match["rest"]):
+                problems.append(f"{where}: `zizmor: ignore{match['rules']}` needs a reason: -- why")
+    if zizmor_config is not None:
+        for number, line in enumerate(zizmor_config.splitlines(), 1):
+            if _ZIZMOR_DISABLE.match(line.split("#", 1)[0]):
+                problems.append(
+                    f".github/zizmor.yml:{number}: `disable: true` switches a whole audit off; "
+                    "suppress the one finding on its line instead"
+                )
+    return problems
+
+
+def run_zizmor_reasons(
+    cwd: Path,
+    *,
+    say: Callable[[str], None] = print,
+    found: dict[str, Any] | None = None,
+) -> int:
+    """`rk check zizmor-reasons`: scan `.github/workflows/*.yml|yaml` (what pr-checks' zizmor job
+    audits, offline) and `.github/zizmor.yml`. Returns the exit code."""
+    root = git.toplevel(cwd)
+    folder = root / ".github" / "workflows"
+    workflows = {
+        path.relative_to(root).as_posix(): path.read_text(encoding="utf-8")
+        for path in sorted(folder.glob("*.y*ml"))
+        if path.suffix in (".yml", ".yaml")
+    }
+    config_path = root / ".github" / "zizmor.yml"
+    config = config_path.read_text(encoding="utf-8") if config_path.is_file() else None
+    problems = check_zizmor_suppressions(workflows, config)
+    if found is not None:
+        found.update(files=len(workflows), problems=problems)
+    for problem in problems:
+        say(problem)
+    if problems:
+        return 1
+    say(f"zizmor suppressions OK ({len(workflows)} workflows)")
+    return 0

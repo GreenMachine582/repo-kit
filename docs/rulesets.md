@@ -30,6 +30,13 @@ merge, so `rk github apply` adds it after `rk upgrade`), then
 `[checks].required` ([checks-and-release.md](checks-and-release.md#check-names-and-rulesets-stay-in-step)). Each is
 pinned to the GitHub Actions App (`integration_id` 15368), so a status posted by anything else doesn't count.
 
+**A new required check is version-gated, like `ZIZMOR_SINCE`.** A caller pinned to a repo-kit without the job never
+reports the check, and a required check that never reports blocks every merge. So a check added to `pr-checks` joins
+the rulesets only for a repo whose `version` is at least the first release that ships it (a constant beside
+`ZIZMOR_SINCE` in `rulesets.py`, with a test below and at that version), and `rk github apply` adds it after
+`rk upgrade`. A rule inside an existing job (such as `zizmor-reasons`, in `pr-title`) adds no check name, so it
+needs no gate.
+
 **Signed commits** are required on `dev` as well as `main`. Every commit on `dev` reaches `main` in a release PR, and
 rk never rebases, so an unsigned commit that got onto `dev` would block every later release. With the rule on `dev`,
 an unsigned commit is caught on its own PR, where a signed commit can still replace it. The bots' commits are all
