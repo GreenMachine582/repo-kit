@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "rk/1/check-commits",
+  "title": "result of rk check commits",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "range",
+    "checked",
+    "problems"
+  ],
+  "properties": {
+    "range": {
+      "type": "string"
+    },
+    "checked": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "problems": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sha",
+          "subject",
+          "message"
+        ],
+        "properties": {
+          "sha": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

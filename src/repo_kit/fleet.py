@@ -140,17 +140,18 @@ _NAMES_SHOWN = 4
 
 def _run_doctor_json(path: Path) -> tuple[int, str]:
     """`rk doctor --json` for the checkout at `path`: its exit code and its one document."""
-    lines: list[str] = []
-    code = doctor.run_doctor(path, as_json=True, say=lines.append)
-    return code, "\n".join(lines)
+    found = doctor.run_checks(path)
+    failures = doctor.failures(found)
+    document = output.envelope("doctor", not failures, [], doctor.result(found), failures)
+    return (1 if failures else 0), json.dumps(document)
 
 
 def summarise_doctor(text: str) -> tuple[Status, str]:
-    """A repo's row from `rk doctor --json`. Reads only `ok`, and each check's `name` and
+    """A repo's row from `rk doctor --json`. Reads only each check's `name` and
     `status`, so a document that gains keys still reads."""
     try:
         document = json.loads(text)
-        found = [(c["name"], c["status"]) for c in document["checks"]]
+        found = [(c["name"], c["status"]) for c in document["result"]["checks"]]
     except (ValueError, KeyError, TypeError) as exc:
         raise RkError(f"doctor's output wasn't the document expected ({exc!r})") from exc
     failing = [n for n, s in found if s == "FAIL"]

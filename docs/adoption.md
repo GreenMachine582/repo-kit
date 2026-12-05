@@ -91,20 +91,22 @@ Running it again at the same pin prints "already at X.Y.Z" and changes nothing.
 It writes nothing and doesn't fetch, so remote branches are as of the last `git fetch`. One line per check, with the
 command that fixes it underneath. It exits 1 if any line is `[FAIL]`; `[WARN]` and `[SKIP]` don't fail it.
 
-`rk doctor --json` runs the same checks and prints one JSON document instead, with nothing else on stdout, for tools
-that read many repos. The exit code is the same.
+`rk doctor --json` runs the same checks and prints one [`rk/1` envelope](api.md) instead, with nothing else on stdout,
+for tools that read many repos. The exit code is the same. The `result` is
+[doctor.json](../src/repo_kit/schemas/doctor.json):
 
 ```json
-{"schema_version": 1, "ok": true, "checks": [{"id": "plugin", "name": "plugin: repo-kit is in .claude/settings.json", "status": "OK", "detail": ""}]}
+{"schema": "rk/1", "command": "doctor", "ok": true, "changed": [], "errors": [],
+ "result": {"checks": [{"id": "plugin", "name": "plugin: repo-kit is in .claude/settings.json", "status": "OK", "detail": ""}]}}
 ```
 
-`schema_version` is 1 and goes up only on a breaking change. `ok` is false only when a check is `FAIL`. `id` is a
+`ok` is false only when a check is `FAIL`, and then `errors` has one `doctor_failed` entry per failed check. `id` is a
 stable kebab-case slug (`tools`, `repo-config`, `files`, `app-gth-pr-bot`, `override-<path>`, ...), unique within a
 document: key on it, since `name` is the line's text and carries versions and counts. `status` is `OK`, `WARN`,
 `FAIL` or `SKIP`; `detail` is the lines under the name joined with newlines (empty if none). Checks keep the report's order.
 
-If doctor can't start (not a git repo, no `origin`), the document is `{"schema_version": 1, "ok": false, "error":
-"<message>", "checks": []}`, still on stdout with exit code 1.
+If doctor can't start (not a git repo, no `origin`), the envelope has `ok` false, a `null` `result` and the reason in
+`errors`, still on stdout with exit code 1.
 
 | Check | `[FAIL]` or `[WARN]` when |
 |---|---|
@@ -149,10 +151,12 @@ The worktree rows are [`rk wt list`](worktrees.md#-rk-wt-list), from the same co
 labels and ids; only `WARN` and `FAIL` are named. The pin line says so when `.repo-kit.toml` names another release than
 this rk (`rk upgrade` moves it). It exits 1 only if a doctor check is `FAIL`.
 
-`rk status --json` prints one document, and nothing else, from the same data:
+`rk status --json` prints one [`rk/1` envelope](api.md) and nothing else; its `result`
+([status.json](../src/repo_kit/schemas/status.json)) holds the same data, and `errors` has one `doctor_failed` entry
+per failed check:
 
 ```json
-{"schema_version": 1, "ok": true, "repo": "GreenMachine582/photo-ledger",
+{"repo": "GreenMachine582/photo-ledger",
  "pin": {"version": "1.4.0", "rk": "1.4.0", "matches": true},
  "worktrees": [{"branch": "fix/typo", "path": "...", "pr": {"number": 9, "state": "merged"},
                 "pr_known": true, "uncommitted": 1, "unpushed": 2}],
@@ -163,8 +167,8 @@ this rk (`rk upgrade` moves it). It exits 1 only if a doctor check is `FAIL`.
 
 `pr` is `null` with no PR, or when `pr_known` is false (origin isn't on GitHub, or `gh` failed: `worktrees_note` says
 why). `uncommitted` is `null` when the folder is gone. `problems` has the same fields as a [`doctor --json`](#doctor)
-check. If status can't start (not a repo, no origin, a bad config), the document is `{"schema_version": 1, "ok":
-false, "error": "<message>"}` with exit code 1.
+check. If status can't start (not a repo, no origin, a bad config), `ok` is false and `result` is `null`, with exit
+code 1.
 
 ## 🏷️ Versioning
 

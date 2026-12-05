@@ -225,7 +225,7 @@ def test_sync_check_lists_what_drifted_and_a_trailing_pin(make_repo, templates, 
 
 def doctor_doc(*checks: tuple[str, str]) -> str:
     rows = [{"name": name, "status": status, "detail": ""} for name, status in checks]
-    return json.dumps({"ok": all(s != "FAIL" for _, s in checks), "checks": rows})
+    return json.dumps({"ok": all(s != "FAIL" for _, s in checks), "result": {"checks": rows}})
 
 
 def test_doctor_summarises_each_repos_json_and_fails_on_a_failing_check(make_repo):

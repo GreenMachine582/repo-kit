@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "rk/1/github-diff",
+  "title": "result of rk github diff",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "differs",
+    "lines"
+  ],
+  "properties": {
+    "differs": {
+      "type": "boolean"
+    },
+    "lines": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}
