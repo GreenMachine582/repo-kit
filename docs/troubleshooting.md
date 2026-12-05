@@ -13,6 +13,7 @@ Start with `rk doctor`: it is read-only and names most problems.
 | `rk wt done` refuses | PR not merged or closed, uncommitted or unpushed work, or the worktree belongs to another repo | Finish the work. The overrides lose work: use them only when that's intended |
 | `rk sync` refuses a file | A managed file was edited by hand | Move the change into repo-kit (or a config value), or mark the file `unmanaged` in `[overrides]` |
 | `pr-checks / managed-files` fails | Same as above, or `version` was changed without `rk upgrade` | Install rk X.Y.Z, then `rk upgrade` (or run `rk sync`), and commit the result |
+| `pr-checks / zizmor` fails | zizmor found a security problem in a workflow (an unpinned action, an injectable `${{ }}`, broad permissions) | Fix it as the log says, or silence one finding with a `# zizmor: ignore[rule]` comment on that line |
 | `pr-checks / pr-title` fails | The title is a conventional commit in a `not-conventional` repo | Write the title as a plain sentence |
 | `doctor` reports ruleset or setting drift (Phase 1D) | Something was changed in GitHub's UI | Read `rk github diff`, then `rk github apply` (admin, never CI) |
 | `rk github apply` says `couldn't create ruleset ...: Validation Failed (HTTP 422)` | Most often the release App (`[release] app_id`) isn't installed on this repo, so GitHub rejects it as a bypass actor. GitHub's own reason is listed under the error | Install the App on the repo, then run `rk github apply` again: it only writes what's still missing |
