@@ -64,8 +64,12 @@ type = "test"
 phase = "phase-2"
 owner = "lead"
 priority = 2
+status = "done"
 summary = """
-From real PRs, at the next photo-ledger release. See [docs/testing.md](docs/testing.md#-live-checks-in-the-pilot).
+Held on real GitHub at repo-kit's own v0.7.0 release (same release-please setup and reusable workflows as the pilot):
+gth-pr-bot pushed 9 `Merge branch 'dev' into ...` commits into PR branches, all passing `pr-checks / commits`, and the
+chains #100 -> #103 and #101 -> #105 merged; the 0.7.0 CHANGELOG has no merge lines and no duplicates.
+See [docs/testing.md](docs/testing.md#-live-checks-in-the-pilot).
 """
 acceptance = [
   "A merged PR that update-prs updated adds no changelog line for the bot's merge",
@@ -80,7 +84,11 @@ title = "Bootstrap PyFinBot, with extra_files for src/pyfinbot/version.py"
 type = "chore"
 phase = "phase-4"
 owner = "you"
-summary = "You run `rk bootstrap`, a lead session prepares the `[project].extra_files` entry."
+status = "done"
+summary = """
+Adopted on 0.7.0 (PyFinBot#142, cleanup #144); `rk github diff` matches and the old rulesets are deleted.
+`[project].name` is "pyfinbot", the release-please package name the repo already used.
+"""
 
 [[tasks]]
 id = "bootstrap-other-repos"
@@ -88,7 +96,11 @@ title = "Bootstrap any other repo still carrying its own copies"
 type = "chore"
 phase = "phase-4"
 owner = "you"
-summary = "You run `rk bootstrap`, a lead session checks the diff."
+status = "done"
+summary = """
+None left (checked 2026-12-05): greentechhub-core, -fastapi, -ui and photo-ledger are adopted, mission-control is
+on 0.5.0, and BottleBot and claude-handoff carry no workflow copies (claude-handoff is in bootstrap-mc-repos).
+"""
 
 # --- 0.6 -------------------------------------------------------------------------------------
 
@@ -98,6 +110,7 @@ title = "Phase 2 finished"
 type = "chore"
 phase = "v0-6"
 owner = "lead"
+status = "done"
 depends_on = ["live-checks-changelog"]
 acceptance = ["The 'done when' line of Phase 2 holds"]
 
@@ -118,11 +131,20 @@ title = "A wt publish spike through the Git Data API"
 type = "chore"
 phase = "v0-7"
 owner = "lead"
-status = "blocked"
-blocked_reason = "waits for a scratch repo with gth-release-bot installed (you)"
+status = "done"
 summary = """
 Check whether a custom author keeps the signature, and how symlinks, file modes, deletions and large binaries go
-through the Git Data API.
+through the Git Data API. Run against GreenMachine582/rk-scratch (private, `main` only, gth-release-bot installed).
+Found on 2026-12-09 with a user token (spike/* branches in rk-scratch):
+- Trees come back byte-identical (same tree SHA as local) with an executable (100755), a symlink (120000, sent as its
+  target's blob), nested folders, and deletions sent either as a full tree or as base_tree plus `sha: null` entries.
+- POST /git/blobs takes 40 MiB and refuses 45 MiB ("input was too large", HTTP 422): wt publish must refuse or
+  split around ~40 MiB per blob and say so.
+- PATCH ref with force=false refuses a non-fast-forward (HTTP 422 "Update is not a fast forward").
+- A user token gives unsigned commits in every author variant; a custom author alone also becomes the committer.
+- A custom author does not keep the signature. GitHub's docs ("About commit signature verification", "Signature
+  verification for bots") verify a bot's commit only when the request "contains no custom author information, custom
+  committer information, and no custom signature information". The live App-token run was dropped: the docs settle it.
 """
 acceptance = [
   "A custom author keeps its signature, or the spike says it doesn't",
@@ -138,12 +160,14 @@ owner = "lead"
 depends_on = ["wt-publish-spike"]
 summary = """
 Advance the remote fast-forward only, check the tree matches, and move the local branch. Never `--force`. MC passes the
-App installation token as `GH_TOKEN`; rk mints nothing.
+App installation token as `GH_TOKEN`; rk mints nothing. Blobs over ~40 MiB are refused before anything is pushed
+(the API's limit, per wt-publish-spike).
 """
 acceptance = [
   "The remote only ever advances fast-forward, and the tree is checked against the local one",
   "The local branch moves to the published commits",
   "No code path forces a push, and the token comes only from GH_TOKEN",
+  "Published commits send no author or committer, so GitHub signs them as the App; the local author is kept as a Co-authored-by trailer",
 ]
 
 # --- 1.0 -------------------------------------------------------------------------------------
@@ -177,6 +201,7 @@ title = "rk upgrade lists every lock write and never drops a known entry"
 type = "fix"
 phase = "v1-0"
 owner = "lead"
+status = "done"
 priority = 1
 size = "s"
 summary = """
@@ -224,7 +249,12 @@ title = "Bootstrap mission-control and claude-handoff, in [fleet.repos]"
 type = "chore"
 phase = "v1-0"
 owner = "you"
-summary = "You run `rk bootstrap`, a lead session prepares the diff."
+status = "done"
+summary = """
+Both on 0.7.0 and in [fleet.repos]: mission-control#20 (upgrade from 0.5.0), claude-handoff#1 (adoption); `rk github
+diff` matches on both. 0.7.0's upgrade dropped the extras/tasks lock entry (#112, fixed on dev), so mission-control's
+PR ran `rk sync` after `rk upgrade`.
+"""
 
 # --- Future ----------------------------------------------------------------------------------
 

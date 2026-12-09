@@ -63,6 +63,11 @@ Once, against real GitHub, in Phase 2:
 6. A workflow pushed on a feature branch that names `gth-pr-bot` or `gth-release-bot` is refused by the environment,
    and one that reads either key without naming it gets an empty string.
 
+All six hold. Checks 1 and 4–6 passed in photo-ledger on 2026-11-17 and 2026-11-18. Checks 2 and 3 were confirmed
+at repo-kit's own v0.7.0 release (2026-12-05), which uses the same release-please setup and reusable workflows:
+`gth-pr-bot` pushed nine `Merge branch 'dev' into …` commits into PR branches, all passing `pr-checks / commits`, and
+the chains #100 → #103 and #101 → #105 merged. The 0.7.0 changelog has no merge lines and no duplicates.
+
 ## CI
 
 ruff (lint and format), mypy (strict, on `src/`), `actionlint`, `zizmor` (a security audit of the workflows, run by `pr-checks / zizmor`) and
