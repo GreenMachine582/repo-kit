@@ -18,6 +18,7 @@ exit-code contract. Nothing needs scraping from text.
 |---|---|
 | `rk wt start --json` | [wt-start.json](../src/repo_kit/schemas/wt-start.json) |
 | `rk wt sync --json` | [wt-sync.json](../src/repo_kit/schemas/wt-sync.json) |
+| `rk wt publish --json` | [wt-publish.json](../src/repo_kit/schemas/wt-publish.json) |
 | `rk wt done --json` | [wt-done.json](../src/repo_kit/schemas/wt-done.json) |
 | `rk wt list --json` | [wt-list.json](../src/repo_kit/schemas/wt-list.json) |
 | `rk fleet list --json` | [fleet-list.json](../src/repo_kit/schemas/fleet-list.json) |
@@ -107,18 +108,22 @@ The same codes apply without `--json`, where the message goes to stderr.
 | `invalid_branch`, `invalid_link` | `wt start` | |
 | `branch_exists`, `path_exists` | `wt start` | |
 | `base_mismatch` | `wt start --if-missing` | |
-| `base_missing` | `wt start`, `wt sync` | |
+| `base_missing` | `wt start`, `wt sync`, `wt publish` | |
 | `link_missing` | `wt start --link` | |
-| `setup_failed`, `check_failed` | `wt start`, `wt sync` | |
-| `not_on_branch`, `no_worktree` | `wt sync`, `wt done` | |
-| `dirty_worktree` | `wt sync`; `wt done` | `--discard-changes` (`wt done` only) |
-| `merge_conflict`, `push_rejected` | `wt sync` | |
-| `branch_finished` | `wt sync` | |
+| `setup_failed`, `check_failed` | `wt start`, `wt sync`, `wt publish` | |
+| `not_on_branch`, `no_worktree` | `wt sync`, `wt publish`, `wt done` | |
+| `dirty_worktree` | `wt sync`, `wt publish`; `wt done` | `--discard-changes` (`wt done` only) |
+| `merge_conflict`, `branch_finished` | `wt sync`, `wt publish` | |
+| `push_rejected` | `wt sync` | |
+| `no_token` | `wt publish` (exit 3), when `GH_TOKEN` is unset: nothing was merged | |
+| `blob_too_large` | `wt publish`, when a new file is over 40 MiB: nothing was written | |
+| `tree_mismatch` | `wt publish`, when GitHub's tree or blob isn't the local one: origin's branch wasn't moved | |
+| `publish_rejected` | `wt publish`, when origin's branch moved meanwhile: run it again | |
 | `main_checkout`, `outside_worktree_root`, `inside_target` | `wt done` | |
 | `unmerged` | `wt done` | `--allow-unmerged` |
 | `unpushed` | `wt done` | `--delete-unpushed` |
 | `ignored_files`, `env_dir_tracked`, `remove_failed` | `wt done` | |
-| `repo_locked` | any write: `wt start\|sync\|done`, `sync`, `upgrade`, `branches prune --apply`, `fleet upgrade`, `tasks render` | wait longer: `RK_LOCK_TIMEOUT` |
+| `repo_locked` | any write: `wt start\|sync\|publish\|done`, `sync`, `upgrade`, `branches prune --apply`, `fleet upgrade`, `tasks render` | wait longer: `RK_LOCK_TIMEOUT` |
 | `bad_lock_timeout` | any write, when `RK_LOCK_TIMEOUT` isn't a number | |
 | `unattended_override` | `wt done`, when unattended and `--allow-unmerged`, `--discard-changes` or `--delete-unpushed` is given | |
 | `person_only` | `github apply`, `configure`, `bootstrap`, `secrets *`, `fleet configure`, when unattended | |

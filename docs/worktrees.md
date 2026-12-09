@@ -7,7 +7,7 @@ skills (`worktree-start`, `worktree-sync`, `worktree-done`) are thin wrappers ar
 `open-pr` (configured by `[plugin]`, see [configuration.md](configuration.md#plugin)) pick up a task and open its PR; `rk wt list`
 shows every worktree at a glance.
 
-`start`, `sync`, `done` and `list` take `--json`: one `rk/1` document on stdout, with setup and check output sent to
+`start`, `sync`, `publish`, `done` and `list` take `--json`: one `rk/1` document on stdout, with setup and check output sent to
 stderr. See [docs/api.md](api.md).
 
 ## 📁 Paths
@@ -90,6 +90,27 @@ Merge only. With no branch, it syncs the current worktree's branch.
 7. Clear the conflict label (`needs-merge`) from the open PR.
 
 This is also how a session catches up after losing a push race with the bot.
+
+## ✍️ `rk wt publish [branch]`
+
+`wt sync` for commits made without a signing key, such as an agent's. Steps 1-5 and 7 are the same. Step 6 doesn't
+`git push`: the branch's new commits are re-created through GitHub's Git Data API with the token in `GH_TOKEN`.
+GitHub signs a commit an App makes there, so they show Verified and pass the `required_signatures` rule.
+
+- **The token** comes only from `GH_TOKEN`, and should be a GitHub App installation token (Mission Control passes
+  one; rk mints nothing). Without `GH_TOKEN` it refuses before merging anything (`no_token`, exit 3). With a user
+  token it still publishes, but GitHub doesn't sign the commits: each is `verified: false` and a warning says so.
+- **The App is the author.** GitHub signs only when the request names no author or committer, so each commit's
+  local author is kept as a `Co-authored-by:` trailer instead. The commit times are the time of publishing.
+- **Byte for byte.** Each new file is uploaded once, and each commit's tree is built from its changes against its
+  first parent. GitHub must return the local tree's SHA, or rk stops (`tree_mismatch`) before origin's branch moves:
+  contents, file modes, symlinks and deletions come across exactly. Merge commits keep both parents.
+- **Files up to 40 MiB.** The API refuses larger blobs, so rk refuses first, naming the files, with nothing written
+  (`blob_too_large`).
+- **Fast-forward only, once.** Origin's branch is created or moved after every commit exists, never with force. If
+  it moved in the meantime, nothing changes here (`publish_rejected`): run `rk wt publish` again, which merges it in.
+- **The local branch moves** onto the published commits. They carry the same trees, so the worktree and the index
+  don't change. The commits they replace stay in the reflog.
 
 ## ⏹️ `rk wt done [branch]`
 

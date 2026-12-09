@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from repo_kit import git, lock, unattended
+from repo_kit import publish as publish_mod
 from repo_kit.checks import TYPES
 from repo_kit.config import (
     RepoConfig,
@@ -509,13 +510,14 @@ def _worktree_of(ctx: Context, branch: str) -> git.Worktree:
     return wt
 
 
-def _merge(ctx: Context, cwd: Path, branch: str, ref: str) -> None:
+def _merge(ctx: Context, cwd: Path, branch: str, ref: str, command: str = "wt sync") -> None:
     result = git.merge(cwd, ref)
     if result.conflicts:
         files = "\n".join(f"  {name}" for name in result.conflicts)
         raise RkError(
             f"merging {ref} into {branch} conflicted in:\n{files}\n"
-            "Resolve each file, commit the merge, then run `rk wt sync` again. Nothing was pushed.",
+            f"Resolve each file, commit the merge, then run `rk {command}` again. "
+            "Nothing was pushed.",
             code="merge_conflict",
         )
     if not result.up_to_date:
@@ -529,7 +531,32 @@ class SyncResult:
     pushed: bool
 
 
+@dataclass(frozen=True)
+class PublishResult:
+    branch: str
+    base: str
+    published: bool  # whether origin's branch was created or moved
+    commits: tuple[publish_mod.PublishedCommit, ...]
+
+
 def sync(ctx: Context, branch: str | None = None) -> SyncResult:
+    synced, _published = _sync(ctx, branch, publish=False)
+    return synced
+
+
+def publish(ctx: Context, branch: str | None = None) -> PublishResult:
+    """`wt sync`, publishing through the GitHub API instead of `git push` (see publish.py)."""
+    publish_mod.require_token()
+    synced, published = _sync(ctx, branch, publish=True)
+    if published is None:  # _sync always publishes when asked to
+        raise RkError("wt publish finished without publishing: this is a bug in rk")
+    return PublishResult(synced.branch, synced.base, published.moved_ref, published.commits)
+
+
+def _sync(
+    ctx: Context, branch: str | None, *, publish: bool
+) -> tuple[SyncResult, publish_mod.Published | None]:
+    command = "wt publish" if publish else "wt sync"
     branch = _resolve_branch(ctx, branch)
     wt = _worktree_of(ctx, branch)
     config = load_repo_config(wt.path)
@@ -542,7 +569,7 @@ def sync(ctx: Context, branch: str | None = None) -> SyncResult:
             code="dirty_worktree",
         )
 
-    with lock.repo_lock(wt.path, command="wt sync", say=ctx.say):
+    with lock.repo_lock(wt.path, command=command, say=ctx.say):
         git.fetch(wt.path)
         pr = ctx.github.pr_for_branch(branch)
         if (
@@ -562,7 +589,7 @@ def sync(ctx: Context, branch: str | None = None) -> SyncResult:
             else None
         )
         if remote_before:
-            _merge(ctx, wt.path, branch, f"origin/{branch}")
+            _merge(ctx, wt.path, branch, f"origin/{branch}", command)
 
         if pr and pr.state == "open":
             base, why = pr.base_ref, f"the base of PR #{pr.number}"
@@ -573,7 +600,7 @@ def sync(ctx: Context, branch: str | None = None) -> SyncResult:
         if not git.remote_branch_exists(wt.path, base):
             raise RkError(f"base branch {base} ({why}) not found on origin", code="base_missing")
         ctx.say(f"Merging origin/{base}: {why}")
-        _merge(ctx, wt.path, branch, f"origin/{base}")
+        _merge(ctx, wt.path, branch, f"origin/{base}", command)
 
     if config.worktree.check:
         try:
@@ -587,15 +614,26 @@ def sync(ctx: Context, branch: str | None = None) -> SyncResult:
             steps = ", ".join(f"`{step}`" for step in config.worktree.setup)
             raise RkError(
                 f"{exc}.\n{missing[0]} is missing, so this worktree was likely started without "
-                f"its setup. Run it in {wt.path}: {steps}, then `rk wt sync` again. "
+                f"its setup. Run it in {wt.path}: {steps}, then `rk {command}` again. "
                 "Nothing was pushed.",
                 code=exc.code,
             ) from None
 
-    with lock.repo_lock(wt.path, command="wt sync", say=ctx.say):
+    published: publish_mod.Published | None = None
+    with lock.repo_lock(wt.path, command=command, say=ctx.say):
         head = git.out(["rev-parse", "HEAD"], wt.path)
         pushed = head != remote_before
-        if pushed:
+        if publish:
+            published = publish_mod.publish_branch(
+                ctx.github,
+                wt.path,
+                branch,
+                remote_has_branch=remote_before is not None,
+                say=ctx.say,
+                changed=ctx.changed,
+            )
+            pushed = published.moved_ref
+        elif pushed:
             result = git.push(wt.path, branch)
             if not result.ok:
                 raise RkError(
@@ -610,7 +648,7 @@ def sync(ctx: Context, branch: str | None = None) -> SyncResult:
             ctx.github.remove_label(pr.number, label)
             ctx.changed.append(f"removed {label} from PR #{pr.number}")
     ctx.say(f"{branch} is in sync with origin/{base}")
-    return SyncResult(branch, base, pushed)
+    return SyncResult(branch, base, pushed), published
 
 
 # --- wt done -------------------------------------------------------------------------------
