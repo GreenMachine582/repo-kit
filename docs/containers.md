@@ -49,8 +49,8 @@ worktree_root = "/work/wt"
 
 - Workers get none, or a read-only token (metadata and pull requests: read) if `wt list` and `wt done` should see PR
   states.
-- Only MC's own `wt sync` step holds a token that can push (contents: write; pull requests: write, for the conflict
-  label). It runs only on your approval.
+- Only MC's own `wt publish` step holds a token that can write: a GitHub App installation token (contents: write;
+  pull requests: write, for the conflict label). It runs only on your approval.
 - The App keys and `rk secrets` never enter the container.
 
 ## The plugin
@@ -62,8 +62,10 @@ hasn't installed is skipped silently: the agent would have no repo-kit skills an
 
 ## Signing
 
-Commit signing for agent commits is still open: see [TODO.md](../TODO.md). Until it's decided, workers hold no signing
-key.
+Workers hold no signing key. Their commits are signed when MC publishes them: `rk wt publish` re-creates them through
+GitHub's API with the App token in `GH_TOKEN`, and GitHub signs what an App makes there
+([worktrees.md](worktrees.md#-rk-wt-publish-branch)). The App is their author; the agent's identity is kept as a
+`Co-authored-by:` trailer.
 
 ## The lock
 

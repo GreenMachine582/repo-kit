@@ -101,6 +101,25 @@ class UpdateResult:
     detail: str = ""
 
 
+@dataclass(frozen=True)
+class TreeEntry:
+    """One path of a Git Data API tree: a blob (or submodule commit), or a deletion (`sha` None)."""
+
+    path: str
+    mode: str
+    sha: str | None
+    type: str = "blob"
+
+
+@dataclass(frozen=True)
+class CreatedCommit:
+    """A commit made through the Git Data API, and whether GitHub signed it."""
+
+    sha: str
+    verified: bool
+    reason: str = ""
+
+
 class GitHub(Protocol):
     def pr_for_branch(self, branch: str) -> PullRequest | None:
         """The PR whose head is `branch` in this repo: the open one, else the most recent."""
@@ -153,6 +172,28 @@ class GitHub(Protocol):
         self, head: str, base: str, title: str, body: str, *, draft: bool = False
     ) -> PullRequest:
         """Open a PR from branch `head` (already pushed) into `base`."""
+        ...
+
+    # The Git Data API, for `rk wt publish`: GitHub signs the commits an App makes here.
+
+    def create_blob(self, data: bytes) -> str:
+        """Store `data` as a blob; its SHA."""
+        ...
+
+    def create_tree(self, base_tree: str | None, entries: list[TreeEntry]) -> str:
+        """A tree of `base_tree` with `entries` applied (a whole tree without a base); its SHA."""
+        ...
+
+    def create_commit(self, message: str, tree: str, parents: list[str]) -> CreatedCommit:
+        """A commit with no author or committer given, so an App's commit is signed."""
+        ...
+
+    def create_ref(self, branch: str, sha: str) -> bool:
+        """Create branch `branch` at `sha`. False if it already exists."""
+        ...
+
+    def update_ref(self, branch: str, sha: str) -> bool:
+        """Move `branch` to `sha`, fast-forward only. False if that isn't a fast-forward."""
         ...
 
 
@@ -219,6 +260,24 @@ class NoGitHub:
         self, head: str, base: str, title: str, body: str, *, draft: bool = False
     ) -> PullRequest:
         raise GitHubError("origin isn't on GitHub, so there is nowhere to open a PR")
+
+    def _no_publish(self) -> GitHubError:
+        return GitHubError("origin isn't on GitHub, so there is nowhere to publish to")
+
+    def create_blob(self, data: bytes) -> str:
+        raise self._no_publish()
+
+    def create_tree(self, base_tree: str | None, entries: list[TreeEntry]) -> str:
+        raise self._no_publish()
+
+    def create_commit(self, message: str, tree: str, parents: list[str]) -> CreatedCommit:
+        raise self._no_publish()
+
+    def create_ref(self, branch: str, sha: str) -> bool:
+        raise self._no_publish()
+
+    def update_ref(self, branch: str, sha: str) -> bool:
+        raise self._no_publish()
 
 
 class RepoSetup(Protocol):
@@ -464,6 +523,56 @@ class GhCliGitHub:
             f"draft={'true' if draft else 'false'}",
         )
         return pr_from_api(data)
+
+    # --- the Git Data API ---
+
+    def _post_json(self, path: str, payload: dict[str, Any]) -> Any:
+        # On stdin, so a large blob's base64 never meets an argument-length limit.
+        return self._api("-X", "POST", path, "--input", "-", stdin=json.dumps(payload))
+
+    def create_blob(self, data: bytes) -> str:
+        content = base64.b64encode(data).decode("ascii")
+        body = {"content": content, "encoding": "base64"}
+        return str(self._post_json(f"{self._repo}/git/blobs", body)["sha"])
+
+    def create_tree(self, base_tree: str | None, entries: list[TreeEntry]) -> str:
+        payload: dict[str, Any] = {
+            "tree": [
+                {"path": e.path, "mode": e.mode, "type": e.type, "sha": e.sha} for e in entries
+            ]
+        }
+        if base_tree:
+            payload["base_tree"] = base_tree
+        return str(self._post_json(f"{self._repo}/git/trees", payload)["sha"])
+
+    def create_commit(self, message: str, tree: str, parents: list[str]) -> CreatedCommit:
+        # No author or committer: GitHub signs an App's commit only when neither is given.
+        payload = {"message": message, "tree": tree, "parents": parents}
+        data = self._post_json(f"{self._repo}/git/commits", payload)
+        verification = data.get("verification") or {}
+        return CreatedCommit(
+            sha=str(data["sha"]),
+            verified=bool(verification.get("verified")),
+            reason=str(verification.get("reason") or ""),
+        )
+
+    def _ref_call(self, method: str, path: str, payload: dict[str, Any]) -> bool:
+        """True if GitHub took the ref change; False on its refusal (HTTP 422)."""
+        args = ("-X", method, path, "--input", "-")
+        proc = self._run(*args, stdin=json.dumps(payload))
+        if proc.returncode == 0:
+            return True
+        if "HTTP 422" in proc.stderr:
+            return False
+        raise GitHubError(f"`gh api {' '.join(args)}` failed:\n{failure_detail(proc)}")
+
+    def create_ref(self, branch: str, sha: str) -> bool:
+        payload = {"ref": f"refs/heads/{branch}", "sha": sha}
+        return self._ref_call("POST", f"{self._repo}/git/refs", payload)
+
+    def update_ref(self, branch: str, sha: str) -> bool:
+        path = f"{self._repo}/git/refs/heads/{quote(branch, safe='/')}"
+        return self._ref_call("PATCH", path, {"sha": sha, "force": False})
 
     # --- RepoSetup ---
 
