@@ -79,6 +79,17 @@ def _wt_run(ctx: worktree.Context, action: str, args: argparse.Namespace) -> dic
     if action == "sync":
         synced = worktree.sync(ctx, args.branch)
         return {"branch": synced.branch, "base": synced.base, "pushed": synced.pushed}
+    if action == "publish":
+        done = worktree.publish(ctx, args.branch)
+        return {
+            "branch": done.branch,
+            "base": done.base,
+            "published": done.published,
+            "commits": [
+                {"local": c.local, "published": c.published, "verified": c.verified}
+                for c in done.commits
+            ],
+        }
     removed = worktree.done(
         ctx,
         args.branch,
@@ -775,6 +786,14 @@ def _add_worktree(sub: SubParsers) -> None:
     )
     sync.add_argument("branch", nargs="?", help="defaults to the current worktree's branch")
     sync.set_defaults(handler=_wt_handler("sync"))
+
+    publish = wt_sub.add_parser(
+        "publish",
+        parents=[JSON_FLAG],
+        help="wt sync, publishing through the GitHub API (signed as the App in GH_TOKEN)",
+    )
+    publish.add_argument("branch", nargs="?", help="defaults to the current worktree's branch")
+    publish.set_defaults(handler=_wt_handler("publish"))
 
     done = wt_sub.add_parser(
         "done", parents=[JSON_FLAG], help="remove a finished worktree and its branch"

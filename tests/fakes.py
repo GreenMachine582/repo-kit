@@ -4,12 +4,31 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import os
+import subprocess
+import tempfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from repo_kit import git
 from repo_kit.credentials import EMPTY_FILE, SopsError
-from repo_kit.github import BaseStatus, PullRequest, UpdateResult, pick_pr
+from repo_kit.github import (
+    BaseStatus,
+    CreatedCommit,
+    PullRequest,
+    TreeEntry,
+    UpdateResult,
+    pick_pr,
+)
+
+# Who GitHub records as author and committer of a commit an App makes through the API.
+APP_AUTHOR = {
+    "GIT_AUTHOR_NAME": "gth-release-bot[bot]",
+    "GIT_AUTHOR_EMAIL": "1+gth-release-bot[bot]@users.noreply.github.com",
+    "GIT_COMMITTER_NAME": "GitHub",
+    "GIT_COMMITTER_EMAIL": "noreply@github.com",
+}
 
 PEM = "-----BEGIN RSA PRIVATE KEY-----\nMAMCAQA=\n-----END RSA PRIVATE KEY-----\n"
 RELEASE_PEM = "-----BEGIN RSA PRIVATE KEY-----\nMAMCAQE=\n-----END RSA PRIVATE KEY-----\n"
@@ -178,6 +197,12 @@ class FakeGitHub:
         self.comments: dict[int, list[str]] = {}
         self.files: dict[str, str] = {}
         self.created: list[tuple[int, str, str]] = []
+        # The Git Data API, written into the bare origin.
+        self.signs = True  # False: the token isn't an App's, so commits come back unverified
+        self.blobs: list[str] = []
+        self.commit_messages: list[str] = []
+        self.ref_updates: list[tuple[str, str]] = []
+        self.before_ref_update: Callable[[str], None] | None = None  # e.g. move the branch first
 
     def add_pr(
         self,
@@ -296,6 +321,66 @@ class FakeGitHub:
         pr = self.add_pr(head, base, draft=draft)
         self.created.append((pr.number, title, body))
         return pr
+
+    # --- the Git Data API ---
+
+    def _git_bytes(self, args: list[str], data: bytes, env: dict[str, str] | None = None) -> str:
+        proc = subprocess.run(
+            ["git", *args],
+            cwd=self._bare(),
+            input=data,
+            capture_output=True,
+            env={**os.environ, **(env or {})},
+            check=True,
+        )
+        return proc.stdout.decode().strip()
+
+    def create_blob(self, data: bytes) -> str:
+        sha = self._git_bytes(["hash-object", "-w", "--stdin"], data)
+        self.blobs.append(sha)
+        return sha
+
+    def create_tree(self, base_tree: str | None, entries: list[TreeEntry]) -> str:
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {"GIT_INDEX_FILE": str(Path(tmp) / "index")}
+            if base_tree:
+                self._git_bytes(["read-tree", base_tree], b"", env)
+            # --index-info works in a bare repo; mode 0 removes the path.
+            lines = [
+                f"0 {'0' * 40}\t{e.path}" if e.sha is None else f"{e.mode} {e.sha}\t{e.path}"
+                for e in entries
+            ]
+            self._git_bytes(
+                ["update-index", "--index-info"], "\n".join(lines).encode() + b"\n", env
+            )
+            return self._git_bytes(["write-tree"], b"", env)
+
+    def create_commit(self, message: str, tree: str, parents: list[str]) -> CreatedCommit:
+        args = ["commit-tree", tree]
+        for parent in parents:
+            args += ["-p", parent]
+        sha = self._git_bytes(args, message.encode(), APP_AUTHOR)
+        self.commit_messages.append(message)
+        return CreatedCommit(sha, self.signs, "valid" if self.signs else "unsigned")
+
+    def create_ref(self, branch: str, sha: str) -> bool:
+        if self.before_ref_update:
+            self.before_ref_update(branch)
+        if git.ref_exists(self._bare(), f"refs/heads/{branch}"):
+            return False
+        git.run(["update-ref", f"refs/heads/{branch}", sha, ""], self._bare())
+        self.ref_updates.append((branch, sha))
+        return True
+
+    def update_ref(self, branch: str, sha: str) -> bool:
+        if self.before_ref_update:
+            self.before_ref_update(branch)
+        current = self._sha(branch)
+        if not git.is_ancestor(self._bare(), current, sha):
+            return False  # GitHub: "Update is not a fast forward" (HTTP 422)
+        git.run(["update-ref", f"refs/heads/{branch}", sha, current], self._bare())
+        self.ref_updates.append((branch, sha))
+        return True
 
 
 class FakeRepoCreator:

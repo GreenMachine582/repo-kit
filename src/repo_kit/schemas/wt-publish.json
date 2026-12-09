@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "rk/1/wt-publish",
+  "title": "result of rk wt publish",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "branch",
+    "base",
+    "published",
+    "commits"
+  ],
+  "properties": {
+    "branch": {
+      "type": "string"
+    },
+    "base": {
+      "type": "string"
+    },
+    "published": {
+      "type": "boolean"
+    },
+    "commits": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "local",
+          "published",
+          "verified"
+        ],
+        "properties": {
+          "local": {
+            "type": "string"
+          },
+          "published": {
+            "type": "string"
+          },
+          "verified": {
+            "type": "boolean"
+          }
+        }
+      }
+    }
+  }
+}

@@ -9,33 +9,6 @@ the block. Items are tagged **(you)** when only the repo owner can do them (admi
 unless pulled forward.
 
 <!-- >>> repo-kit: tasks -->
-## Phase 2, pilot on photo-ledger (`main` only → `dev-main`, pinned to 0.4.0)
-
-Steps are in [docs/adoption.md](docs/adoption.md#photo-ledger). On 2026-11-17 and 2026-11-18 these passed:
-- adoption, the branch model and worktrees;
-- PR updates and `wt done`;
-- the managed-files and title checks (pilot PRs photo-ledger#38–#46);
-- the first release, v0.9.1 (photo-ledger#47, #48): `pr-title` passed on the release PR, it was tagged by
-  gth-release-bot, and the back-merge reached `dev`, verified;
-- live checks 1, 4, 5 and 6;
-- the upgrade to 0.4.0: `rk upgrade` gave one clean PR (photo-ledger#49) that pinned the callers by commit, and
-  `rk github apply` brought back signed commits on `dev` and `main`.
-
-v0.9.0 had to be published by hand first
-([docs/adoption.md](docs/adoption.md#a-release-pr-merged-but-never-published)). The live checks are in
-[docs/testing.md](docs/testing.md#-live-checks-in-the-pilot).
-
-Done when every check below holds.
-
-- [ ] **(lead)** Live checks 2 and 3 at the next photo-ledger release
-
-## Phase 4: remaining repos
-
-Done when each has had one `bootstrap`.
-
-- [ ] **(you)** Bootstrap PyFinBot, with extra_files for src/pyfinbot/version.py
-- [ ] **(you)** Bootstrap any other repo still carrying its own copies
-
 ## 1.0: rk as the agent API, 0.6
 
 rk becomes the machine-driven git/GitHub layer that Mission Control (MC) runs agents on. Each release has a "done when"
@@ -45,23 +18,19 @@ line; the `rk/1` envelope, error codes, exit codes and `--json` on `wt *` and `f
 
 Done when `rk fleet doctor` is all OK from the MC container.
 
-- [ ] **(lead)** Phase 2 finished
 - [ ] **(you)** Run rk fleet doctor from the MC container: 0.6's exit test (blocked: the MC container doesn't exist yet)
 
 ## 1.0: rk as the agent API, 0.7
 
 Done when every command MC calls has `--json` on the envelope.
 
-- [ ] **(lead)** A wt publish spike through the Git Data API (blocked: waits for a scratch repo with gth-release-bot installed (you))
 - [ ] **(lead)** rk wt publish: re-create local commits through the Git Data API
 
 ## 1.0: rk as the agent API, 1.0
 
 Done when the API is frozen and MC's own repos are managed by rk.
 
-- [ ] **(lead)** rk upgrade lists every lock write and never drops a known entry
 - [ ] **(lead)** Phase 4 finished
-- [ ] **(you)** Bootstrap mission-control and claude-handoff, in [fleet.repos]
 
 ## 🔭 Future
 

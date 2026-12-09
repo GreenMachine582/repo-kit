@@ -35,11 +35,14 @@ class GitEnvironmentError(GitError, EnvironmentProblem):
     exit_code = 3
 
 
-def run(args: list[str], cwd: Path, check: bool = True) -> subprocess.CompletedProcess[str]:
+def run(
+    args: list[str], cwd: Path, check: bool = True, *, input: str | None = None
+) -> subprocess.CompletedProcess[str]:
     """Run `git <args>` in `cwd` and capture its output."""
     proc = subprocess.run(
         ["git", *args],
         cwd=cwd,
+        input=input,
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -376,3 +379,99 @@ def push(cwd: Path, branch: str, remote: str = "origin") -> PushResult:
     """Push without force. A rejection (the remote moved) is a result, not an error."""
     proc = run(["push", "-u", remote, f"{branch}:{branch}"], cwd, check=False)
     return PushResult(proc.returncode == 0, (proc.stderr or proc.stdout).strip())
+
+
+# --- reading commits for `wt publish` ------------------------------------------------------
+
+_NULL_SHA = "0" * 40
+
+
+def blob_bytes(cwd: Path, sha: str) -> bytes:
+    """A blob's exact bytes (`run` decodes text, which would change them)."""
+    proc = subprocess.run(["git", "cat-file", "blob", sha], cwd=cwd, capture_output=True)
+    if proc.returncode != 0:
+        detail = proc.stderr.decode("utf-8", "replace").strip()
+        raise GitError(f"`git cat-file blob {sha}` failed in {cwd}:\n{detail}")
+    return proc.stdout
+
+
+def commits_to_publish(cwd: Path, head: str, remote: str = "origin") -> list[str]:
+    """Commits in `head` that no `remote` branch has, oldest first (parents before children)."""
+    args = ["rev-list", "--reverse", "--topo-order", head, "--not", f"--remotes={remote}"]
+    return out(args, cwd).split()
+
+
+def commit_parents(cwd: Path, sha: str) -> list[str]:
+    return out(["rev-list", "--parents", "-n", "1", sha], cwd).split()[1:]
+
+
+def commit_message(cwd: Path, sha: str) -> str:
+    """The full message, as written."""
+    return run(["log", "-1", "--format=%B", sha], cwd).stdout.rstrip("\n") + "\n"
+
+
+def commit_author(cwd: Path, sha: str) -> tuple[str, str]:
+    """(name, email) of the commit's author."""
+    name, _, email = out(["log", "-1", "--format=%an%x00%ae", sha], cwd).partition("\x00")
+    return name, email
+
+
+def tree_sha(cwd: Path, commit: str) -> str:
+    return out(["rev-parse", f"{commit}^{{tree}}"], cwd)
+
+
+@dataclass(frozen=True)
+class TreeChange:
+    """A path a commit sets (`sha` given) or deletes (`sha` None), with its mode."""
+
+    path: str
+    mode: str
+    sha: str | None
+
+
+def tree_changes(cwd: Path, parent: str | None, commit: str) -> list[TreeChange]:
+    """What `commit` changes against `parent`, file by file; every file when `parent` is None."""
+    changes = []
+    if parent is None:
+        listing = run(["ls-tree", "-r", "-z", "--full-tree", commit], cwd).stdout
+        for item in filter(None, listing.split("\0")):
+            meta, _, path = item.partition("\t")
+            mode, _type, sha = meta.split()
+            changes.append(TreeChange(path, mode, sha))
+        return changes
+    args = ["diff-tree", "-r", "-z", "--no-renames", "--no-commit-id", parent, commit]
+    fields = run(args, cwd).stdout.split("\0")
+    # -z: ":<old mode> <new mode> <old sha> <new sha> <status>" NUL "<path>" NUL, repeated.
+    for meta, path in zip(fields[0::2], fields[1::2], strict=False):
+        if not meta.startswith(":"):
+            continue
+        _old_mode, new_mode, _old_sha, new_sha, _status = meta[1:].split()
+        deleted = new_sha == _NULL_SHA
+        changes.append(TreeChange(path, new_mode, None if deleted else new_sha))
+    return changes
+
+
+@dataclass(frozen=True)
+class NewBlob:
+    sha: str
+    size: int
+    path: str
+
+
+def new_blobs(cwd: Path, head: str, remote: str = "origin") -> list[NewBlob]:
+    """Blobs in `head`'s history that no `remote` branch has: what GitHub doesn't hold yet."""
+    listing = out(["rev-list", "--objects", head, "--not", f"--remotes={remote}"], cwd)
+    paths: dict[str, str] = {}
+    for line in listing.splitlines():
+        sha, _, path = line.partition(" ")
+        paths.setdefault(sha, path)
+    if not paths:
+        return []
+    fmt = "--batch-check=%(objectname) %(objecttype) %(objectsize)"
+    checked = run(["cat-file", fmt], cwd, input="\n".join(paths) + "\n").stdout
+    blobs = []
+    for line in checked.splitlines():
+        sha, kind, size = line.split()
+        if kind == "blob":
+            blobs.append(NewBlob(sha, int(size), paths[sha]))
+    return blobs

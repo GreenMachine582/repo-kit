@@ -84,6 +84,7 @@ uv pip install -e ".[dev]"
 |---|---|
 | `rk wt start <type/desc>` | Branch off the base (or `--from`), add the worktree, run setup, apply `--link`s |
 | `rk wt sync [branch]` | Merge `origin/<branch>`, then the PR base; check; push without force |
+| `rk wt publish [branch]` | `wt sync`, but publish through the GitHub API with an App token, so keyless commits land signed |
 | `rk wt done [branch]` | Remove a finished worktree, refusing every unsafe state |
 | `rk wt list` | List this repo's worktrees: branch, PR state, uncommitted and unpushed work (read-only) |
 | `rk update-prs` | Reconcile every open PR against its base (run by the reusable workflow) |
