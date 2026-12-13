@@ -17,6 +17,10 @@ dev = [
   "pytest-xdist>=3.6",
   "ruff>=0.6",
 ]
+# The owner-run live suite (tests/live) signs an App JWT. Never a runtime dependency.
+live = [
+  "pyjwt[crypto]>=2.8",
+]
 
 [project.scripts]
 rk = "repo_kit.cli:main"
@@ -58,7 +62,8 @@ files = ["src"]
 strict = true
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+# tests/live runs against real GitHub and only the owner runs it: name it explicitly (docs/testing.md).
+testpaths = ["tests/unit", "tests/scenarios"]
 # Scenario tests mostly wait on git processes, so spread them over every core (pytest-xdist).
 # Pass `-n0` to run in one process when debugging.
 addopts = "-n auto"

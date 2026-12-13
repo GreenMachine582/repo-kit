@@ -220,11 +220,66 @@ priority = 1
 size = "s"
 depends_on = [
   "wt-publish-spike", "wt-publish", "review-md", "wt-done-throwaway", "upgrade-installs-engine",
-  "upgrade-reports-lock-writes", "drop-own-zizmor-job",
+  "upgrade-reports-lock-writes", "drop-own-zizmor-job", "wt-publish-live-check",
 ]
 acceptance = [
   "The dev to main PR is merged with test (starters) and test (windows-latest) green",
   "The release-please PR is merged and v0.8.0 is tagged",
+]
+
+[[tasks]]
+id = "live-suite"
+title = "A live-fire suite in tests/live, run by the owner against real GitHub"
+type = "test"
+phase = "v0-7"
+owner = "lead"
+priority = 1
+size = "m"
+summary = """
+Live checks become kept, automated tests that only the owner runs: they supply the App key and install Apps, and
+re-run the checks a release touches. Agents build the suite and never run it; the default pytest run and CI never
+collect it.
+"""
+acceptance = [
+  "tests/live/ is outside testpaths, needs the `live` extra (pyjwt[crypto]), and skips with the missing env vars named",
+  "Inputs come only from RK_LIVE_REPO, RK_LIVE_APP_CLIENT_ID and RK_LIVE_APP_KEY; no key or token is printed or passed in argv",
+  "test_live_wt_publish.py covers wt-publish-live-check's acceptance, with idempotent setup of the scratch repo, ruleset and branches",
+  "Each run writes a results file with no secrets, and docs/testing.md maps each check to the changes that call for it",
+]
+
+[[tasks]]
+id = "wt-publish-live-check"
+title = "Live check of rk wt publish with an App token before release"
+type = "test"
+phase = "v0-7"
+owner = "you"
+priority = 1
+size = "s"
+depends_on = ["live-suite"]
+summary = "#114 was tested against FakeGitHub only (the scratch repo was gone). MC's publish-pr switches to it, so prove it live first."
+acceptance = [
+  "Run with tests/live/test_live_wt_publish.py",
+  "On a scratch repo with dev requiring signed commits: a branch with an executable, a symlink, a deletion and a dev merge publishes, every commit Verified",
+  "A user token publishes with verified: false and the warning; no GH_TOKEN exits 3 before any merge",
+  "Results recorded in docs/testing.md under the live checks",
+]
+
+[[tasks]]
+id = "tasks-merged-check"
+title = "`rk tasks check --merged`: tasks whose PR merged but aren't marked done"
+type = "feat"
+phase = "v0-7"
+owner = "lead"
+priority = 3
+size = "s"
+summary = """
+MC #28: `rk wt start --task` refused because a dependency had merged but was still `ready`. The lead marks tasks done
+by hand, so the file lags merges. rk reports the gap, reconciling from GitHub; the lead still makes the edit.
+"""
+acceptance = [
+  "For each task not done or dropped, finds a merged PR into the base whose head branch matches the task (the branch wt start --task makes)",
+  "Prints them with PR numbers; --json on the rk/1 envelope; writes nothing",
+  "`wt start --task` names such a merged dependency in its refusal, and the command to check it",
 ]
 
 # --- 1.0 -------------------------------------------------------------------------------------
