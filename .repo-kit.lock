@@ -45,6 +45,11 @@
       },
       "mode": "block"
     },
+    "REVIEW.md": {
+      "layer": "common",
+      "mode": "seeded",
+      "sha256": "c9b23c56ee69db5f862dce4c3a8b93d0d555b799417c8015239eb3f05467a102"
+    },
     "release-please-config.json": {
       "layer": "profiles/dev-main",
       "mode": "managed",
