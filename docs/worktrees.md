@@ -121,9 +121,9 @@ Refuses unless every condition holds. Each has its own override:
 | The worktree belongs to this repo, under `<worktree_root>/<owner>-<repo>/` (not the main checkout) | None |
 | It's run from outside that worktree | None |
 | No `[worktree].env_dirs` entry holds files Git tracks (rk deletes env dirs) | None: edit `env_dirs` |
-| The PR is merged or closed, and the branch's current head is in that PR (no PR found, or an older PR of a reused branch name, counts as unmerged). With no PR, a branch with no commits of its own passes: its head is already in origin's copy of its base (the one `wt start` recorded, else the profile's default) | `--allow-unmerged` |
+| The PR is merged or closed, and the branch's current head is in that PR (no PR found, or an older PR of a reused branch name, counts as unmerged). With no PR, a branch with no commits of its own passes: its head is already in origin's copy or the local copy of its base (the one `wt start` recorded, else the profile's default) | `--allow-unmerged` |
 | Nothing is uncommitted or untracked (`[worktree].env_dirs` excepted) | `--discard-changes` |
-| Nothing is unpushed: every commit is on some remote branch, such as a merged PR's base | `--delete-unpushed` |
+| Nothing is unpushed: every commit is on some remote branch, such as a merged PR's base, or on the branch's base, even a local one never pushed | `--delete-unpushed` |
 | No ignored files would be deleted (`.env`, local databases): outside `env_dirs`, tool caches (`__pycache__`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`, `*.egg-info`) and rk's links file | None: move or delete them first |
 
 Every failing condition is reported at once, each with its override. All checks run before anything is removed. Then it

@@ -24,7 +24,8 @@ Done when `rk fleet doctor` is all OK from the MC container.
 
 Done when every command MC calls has `--json` on the envelope.
 
-- [ ] **(lead)** rk wt publish: re-create local commits through the Git Data API
+- [ ] **(lead)** A seeded REVIEW.md: each repo's review rules, in a shape agents read
+- [ ] **(lead)** rk wt done finishes a branch with nothing beyond a local base
 
 ## 1.0: rk as the agent API, 1.0
 
@@ -49,6 +50,8 @@ Registered, not planned. Each is picked up on its own, after Phase 4, unless pul
 - **(lead)** zizmor also scans .github/actions
 - **(lead)** pip-audit in the Python starters' CI
 - **(lead)** More managed files as patterns repeat
+- **(lead)** Opt-in code-owner review in the rulesets, with a managed CODEOWNERS
+- **(lead)** Plugin PreToolUse hook backed by `rk hook pretool`: allow, ask or block
 <!-- <<< repo-kit: tasks -->
 
 ## Decided (2026-11-30)

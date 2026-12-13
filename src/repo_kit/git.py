@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -316,10 +317,14 @@ def git_path(cwd: Path, name: str) -> Path:
     return path if path.is_absolute() else cwd / path
 
 
-def unpushed_commits(cwd: Path, branch: str) -> list[str]:
-    """Commits on `branch` that no remote-tracking ref contains, as `<sha> <subject>`."""
+def unpushed_commits(cwd: Path, branch: str, also_not: Sequence[str] = ()) -> list[str]:
+    """Commits on `branch` that no remote-tracking ref contains, as `<sha> <subject>`. Commits
+    reachable from any of `also_not` (full ref names) don't count either."""
     # refs/heads/ and `--`: a branch named like a path or a tag can't be read as either.
-    proc = run(["log", "--format=%h %s", f"refs/heads/{branch}", "--not", "--remotes", "--"], cwd)
+    proc = run(
+        ["log", "--format=%h %s", f"refs/heads/{branch}", "--not", "--remotes", *also_not, "--"],
+        cwd,
+    )
     return [line for line in proc.stdout.splitlines() if line]
 
 
