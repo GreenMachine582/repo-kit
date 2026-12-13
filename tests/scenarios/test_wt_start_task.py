@@ -117,6 +117,25 @@ def test_a_task_that_is_not_ready_is_refused_and_nothing_is_made(local, make_ctx
     assert git(local, "worktree", "list").count("\n") == 0
 
 
+def test_a_waiting_task_names_a_dependency_whose_pr_merged(local, make_ctx, github):
+    github.add_pr("feat/alpha", merged=True)
+    with pytest.raises(RkError) as caught:
+        start_task(make_ctx, local, "bravo")
+    message = str(caught.value)
+    assert caught.value.code == "task_not_ready" and "is waiting, not ready" in message
+    assert "alpha (PR #1 is merged but the task is not marked done)" in message
+    assert "rk tasks check --merged" in message
+
+
+def test_a_waiting_task_with_an_unmerged_dependency_says_nothing_about_merging(
+    local, make_ctx, github
+):
+    github.add_pr("feat/alpha")
+    with pytest.raises(RkError) as caught:
+        start_task(make_ctx, local, "bravo")
+    assert "it waits on alpha" in str(caught.value) and "merged" not in str(caught.value)
+
+
 def test_a_task_started_twice_is_in_progress(local, make_ctx):
     start_task(make_ctx, local, "alpha")
     with pytest.raises(RkError) as caught:

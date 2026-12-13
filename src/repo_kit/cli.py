@@ -667,7 +667,7 @@ def _tasks(action: str) -> Handler:
 
         cwd = Path.cwd()
         if action == "check":
-            return tasks.run_check(cwd, args.json, args.offline)
+            return tasks.run_check(cwd, args.json, args.offline, args.merged)
         if action == "list":
             return tasks.run_list(
                 cwd, args.json, args.offline, args.status, args.owner, args.phase, args.ready
@@ -693,9 +693,15 @@ def _add_tasks(sub: SubParsers) -> None:
         "--offline", action="store_true", help="don't ask GitHub: PR-based states show `?`"
     )
 
-    tasks_sub.add_parser(
+    check = tasks_sub.add_parser(
         "check", parents=[JSON_FLAG, offline], help="validate the task file (read-only)"
-    ).set_defaults(handler=_tasks("check"))
+    )
+    check.add_argument(
+        "--merged",
+        action="store_true",
+        help="instead, list the open tasks whose PR has merged (the lead marks them done)",
+    )
+    check.set_defaults(handler=_tasks("check"))
 
     listing = tasks_sub.add_parser(
         "list", parents=[JSON_FLAG, offline], help="every task with its derived state"

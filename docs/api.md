@@ -22,7 +22,7 @@ exit-code contract. Nothing needs scraping from text.
 | `rk wt done --json` | [wt-done.json](../src/repo_kit/schemas/wt-done.json) |
 | `rk wt list --json` | [wt-list.json](../src/repo_kit/schemas/wt-list.json) |
 | `rk fleet list --json` | [fleet-list.json](../src/repo_kit/schemas/fleet-list.json) |
-| `rk tasks check --json` | [tasks-check.json](../src/repo_kit/schemas/tasks-check.json) |
+| `rk tasks check [--merged] --json` | [tasks-check.json](../src/repo_kit/schemas/tasks-check.json) |
 | `rk tasks list --json` | [tasks-list.json](../src/repo_kit/schemas/tasks-list.json) |
 | `rk tasks show <id> --json` | [tasks-show.json](../src/repo_kit/schemas/tasks-show.json) |
 | `rk tasks next --json` | [tasks-next.json](../src/repo_kit/schemas/tasks-next.json) |
