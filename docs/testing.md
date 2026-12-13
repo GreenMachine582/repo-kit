@@ -51,6 +51,43 @@ pytest against a bare origin and clones, with a fake PR store behind the `github
 | 19 | `sync` in a repo that already has a managed file | Taken over if it matches the render; otherwise refused with the diff. `--adopt` offers the diff and takes the file over after a yes |
 | 20 | `doctor` after `bootstrap`, then after each kind of breakage | All OK (or SKIP for Phase 1D) after bootstrap; each break is one FAIL or WARN naming the fix; nothing written |
 
+## 🔴 Live suite
+
+`tests/live/` re-runs the checks a release touches against real GitHub. Only the repo owner runs it: it needs the
+App's private key and the App installed on a scratch repo. **Agents never run it, and CI never collects it**:
+`testpaths` in `pyproject.toml` is `tests/unit` and `tests/scenarios`, so a bare `pytest` skips it, and it skips
+itself too when the variables below are unset (the skip reason names the missing ones).
+
+### Setup (once)
+
+1. Create `GreenMachine582/rk-scratch` (or choose another and set `RK_LIVE_REPO`). The suite makes it itself if it is
+   missing (`gh repo create --private --add-readme`, with your own `gh` login), then adds a `dev` branch and the
+   `rk-live-signed` ruleset (required signatures on every branch). All of it is idempotent.
+2. Install `gth-release-bot` on that repo. Without it the run fails with "install gth-release-bot on <repo>".
+3. Have the App's private key as a PEM file on this machine, and `gh auth login` done (it also needs `git` to
+   authenticate over https: `gh auth setup-git`).
+
+### Run
+
+```bash
+export RK_LIVE_APP_CLIENT_ID=<the App's client id>
+export RK_LIVE_APP_KEY=<path to the PEM file>
+# optional: export RK_LIVE_REPO=owner/name   (default GreenMachine582/rk-scratch)
+uv run --extra dev --extra live pytest tests/live -n0
+```
+
+`-n0` is required (the results file is written by one process). The `rk` it tests is the one on `PATH`, which
+`uv run` takes from this checkout's `.venv`; the run records `rk --version`. The key is read in-process and never
+printed. The JWT and installation token are never printed or put in a command line: `rk` gets the token only through
+one subprocess's `GH_TOKEN`. Each run deletes its `livecheck/*` branches and worktrees, and writes
+`.live-results/<date>-<repo>.md` (git-ignored: per-test result, rk version, repo, the user-token exit code, no secrets).
+
+### Which change calls for which run
+
+| Check | Run it when a change touches |
+|---|---|
+| `test_live_wt_publish.py`: unsigned push rejected; App token publishes Verified commits (executable, nested file, symlink, deletion, merge commit with two parents, same tree, `Co-authored-by`); a user token publishes unverified with a warning; no token exits 3 with `no_token` and moves nothing | `publish.py`, `rk wt publish`, `GitHub` tree or commit calls, or the signed-commit rulesets |
+
 ## 🔴 Live checks in the pilot
 
 Once, against real GitHub, in Phase 2:
