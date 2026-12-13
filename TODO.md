@@ -24,8 +24,7 @@ Done when `rk fleet doctor` is all OK from the MC container.
 
 Done when every command MC calls has `--json` on the envelope.
 
-- [ ] **(lead)** A seeded REVIEW.md: each repo's review rules, in a shape agents read
-- [ ] **(lead)** rk wt done finishes a branch with nothing beyond a local base
+- [ ] **(you)** Release 0.8: wt publish, upgrade installs rk, REVIEW.md, wt done fix
 
 ## 1.0: rk as the agent API, 1.0
 
