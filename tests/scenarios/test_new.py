@@ -85,6 +85,7 @@ def test_new_makes_the_repo_the_branches_and_the_first_pr(world, monkeypatch):
     for path in ("pyproject.toml", "uv.lock", ".repo-kit.toml", "tasks.toml", "TODO.md"):
         assert (dest / path).is_file(), path
     assert (dest / "src" / "my_tool" / "__init__.py").is_file()
+    assert "## Blockers" in (dest / "REVIEW.md").read_text(encoding="utf-8")
     # main holds the starter only; repo-kit's files arrive through the PR.
     assert "uv.lock" in git(dest, "ls-tree", "-r", "--name-only", "main")
     assert ".repo-kit.toml" not in git(dest, "ls-tree", "-r", "--name-only", "main")
@@ -161,6 +162,7 @@ def test_the_service_starter_and_an_owner(world):
 
     assert result.owner == "acme" and world.creator.created == ["acme/my-api"]
     assert (world.parent / "my-api" / "Dockerfile").is_file()
+    assert (world.parent / "my-api" / "REVIEW.md").is_file()
 
 
 def test_the_command_in_unattended_mode_emits_the_envelope_and_never_applies(

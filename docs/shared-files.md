@@ -6,7 +6,7 @@
 into the repo, and records each one in **`.repo-kit.lock`** (committed).
 
 ```
-templates/common/                 every repo: callers, .gitignore block
+templates/common/                 every repo: callers, .gitignore block, the seeded REVIEW.md
 templates/profiles/dev-main/      dev + main, back-merge, the CONTRIBUTING blocks
 templates/extras/use-local-gth/   opt-in per repo (Future: no templates yet)
 templates/extras/tasks/           repos whose .repo-kit.toml has a [tasks] table: the seeded tasks.toml
@@ -60,13 +60,26 @@ in a template must therefore be upper case, or written `$name`.
 
 Anything conditional is a profile directory or built in code.
 
+## REVIEW.md
+
+`REVIEW.md` is the repo's review rules, written for agents and people alike. It is `seeded`: created once with the
+sections below, then the repo owns it and `rk sync` never touches it again. Reviewers and review gates (such as MC's)
+read it before reviewing.
+
+| Section | Holds |
+|---|---|
+| Blockers | What a review may block on: bugs, security problems, broken contracts, missing tests |
+| Nits | Optional polish, at most 5 per review, never blocking |
+| Out of scope | What not to comment on: formatter-enforced style, untouched code, unasked refactors |
+| Repo-specific rules | A placeholder for the repo to fill in with its own invariants and checks |
+
 ## Ownership modes
 
 | Mode | Behaviour | Used for |
 |---|---|---|
 | `managed` | Fully owned by repo-kit; rewritten on every sync. Edited by hand → sync refuses and shows the diff, and the drift check fails | Caller workflows, `release-please-config.json` (and `use-local-gth.sh`, a Future item) |
 | `block` | Only the text between `# >>> repo-kit: <name>` and `# <<< repo-kit: <name>` markers is owned; the rest of the file is the consumer's. A file without the markers gets the block appended | `.gitignore` lines, `CONTRIBUTING.md` sections (Branches, Pull requests, Several PRs at once, Releasing) |
-| `seeded` | Created once, never touched again: a seeded file the repo later deletes stays deleted (the lock records that it was created), and `--check` doesn't mind | `.release-please-manifest.json`, `.repo-kit.toml` itself. Never `CHANGELOG.md`: release-please creates it |
+| `seeded` | Created once, never touched again: a seeded file the repo later deletes stays deleted (the lock records that it was created), and `--check` doesn't mind | `.release-please-manifest.json`, `REVIEW.md`, `.repo-kit.toml` itself. Never `CHANGELOG.md`: release-please creates it |
 
 In Markdown files the markers sit inside HTML comments, so they don't render.
 

@@ -19,3 +19,7 @@ blocks = { local = "gitignore.block" }
 [files.".repo-kit.toml"]
 mode = "seeded"
 source = "repo-kit.toml"
+
+# The repo's own review rules, read by reviewers and review gates. Created once, then the repo's.
+[files."REVIEW.md"]
+mode = "seeded"
