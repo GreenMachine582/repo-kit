@@ -75,6 +75,17 @@ def test_the_ruleset_requires_signatures_everywhere():
     body = ruleset_body()
     assert body["rules"] == [{"type": "required_signatures"}]
     assert body["conditions"]["ref_name"]["include"] == ["~ALL"]
+    assert body["conditions"]["ref_name"]["exclude"] == ["refs/heads/livecheck/user-*"]
+
+
+def test_a_stale_ruleset_is_seen_as_different():
+    from livelib import ruleset_differs
+
+    wanted = ruleset_body()
+    assert not ruleset_differs(wanted, wanted)
+    old = ruleset_body()
+    old["conditions"]["ref_name"]["exclude"] = []
+    assert ruleset_differs(old, wanted)
 
 
 def test_the_scenario_commits_modes_nesting_and_a_deletion(tmp_path, git_env):

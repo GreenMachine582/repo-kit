@@ -70,17 +70,20 @@ def test_app_token_publishes_verified_commits(live):
 
 
 def test_user_token_publishes_unverified_with_a_warning(live):
+    # `livecheck/user-*` is excluded from the ruleset, so this publish lands (unsigned).
     branch, wt = _prepare(live, "user")
     run = live.run(["wt", "publish", "--json"], wt, user_token())
     live.results.notes["user token exit code"] = str(run.code)
-    if run.code == 0:
-        assert run.doc and all(not c["verified"] for c in run.doc["result"]["commits"])
-        assert "didn't sign" in run.stderr
-        live.results.notes["user token"] = "published, unverified, warning shown"
-    else:
-        # The signed-commit ruleset may refuse the unsigned commits: that is a result too.
-        live.results.notes["user token"] = f"refused: {run.error_codes}"
-        assert run.error_codes
+    assert run.code == 0, run.stderr[-600:]
+    assert run.doc and run.doc["ok"]
+    commits = run.doc["result"]["commits"]
+    assert commits and all(c["verified"] is False for c in commits)
+    # Under --json the warning is progress text on stderr, not a field of the envelope.
+    assert "warning: GitHub didn't sign" in run.stderr
+    for c in commits:
+        _, doc = api("GET", f"/repos/{live.repo}/git/commits/{c['published']}", live.token)
+        assert doc["verification"]["verified"] is False, c["published"]
+    live.results.notes["user token"] = f"{len(commits)} commit(s) published, unverified, warned"
 
 
 def test_no_token_stops_before_changing_anything(live):

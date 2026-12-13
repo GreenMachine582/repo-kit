@@ -62,7 +62,9 @@ itself too when the variables below are unset (the skip reason names the missing
 
 1. Create `GreenMachine582/rk-scratch` (or choose another and set `RK_LIVE_REPO`). The suite makes it itself if it is
    missing (`gh repo create --private --add-readme`, with your own `gh` login), then adds a `dev` branch and the
-   `rk-live-signed` ruleset (required signatures on every branch). All of it is idempotent.
+   `rk-live-signed` ruleset (required signatures on every branch except `livecheck/user-*`: that one branch shows
+   that publishing with a plain user token works and warns, and every other branch proves signing is enforced). All of
+   it is idempotent, and a ruleset an older run made is updated to match.
 2. Install `gth-release-bot` on that repo. Without it the run fails with "install gth-release-bot on <repo>".
 3. Have the App's private key as a PEM file on this machine, and `gh auth login` done (it also needs `git` to
    authenticate over https: `gh auth setup-git`).
@@ -86,7 +88,7 @@ one subprocess's `GH_TOKEN`. Each run deletes its `livecheck/*` branches and wor
 
 | Check | Run it when a change touches |
 |---|---|
-| `test_live_wt_publish.py`: unsigned push rejected; App token publishes Verified commits (executable, nested file, symlink, deletion, merge commit with two parents, same tree, `Co-authored-by`); a user token publishes unverified with a warning; no token exits 3 with `no_token` and moves nothing | `publish.py`, `rk wt publish`, `GitHub` tree or commit calls, or the signed-commit rulesets |
+| `test_live_wt_publish.py`: unsigned push rejected; App token publishes Verified commits (executable, nested file, symlink, deletion, merge commit with two parents, same tree, `Co-authored-by`); a user token publishes unverified with a warning, on the one branch the ruleset leaves open; no token exits 3 with `no_token` and moves nothing | `publish.py`, `rk wt publish`, `GitHub` tree or commit calls, or the signed-commit rulesets |
 
 ## 🔴 Live checks in the pilot
 

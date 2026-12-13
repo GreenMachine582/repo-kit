@@ -186,10 +186,21 @@ def ensure_repo(repo: str) -> list[str]:
         )
         made.append("created dev")
     rulesets = gh_user_api("GET", f"/repos/{repo}/rulesets") or []
-    if not any(r["name"] == RULESET_NAME for r in rulesets):
+    found = next((r for r in rulesets if r["name"] == RULESET_NAME), None)
+    if found is None:
         gh_user_api("POST", f"/repos/{repo}/rulesets", ruleset_body())
         made.append(f"created ruleset {RULESET_NAME}")
+    else:
+        current = gh_user_api("GET", f"/repos/{repo}/rulesets/{found['id']}")
+        if ruleset_differs(current, ruleset_body()):
+            gh_user_api("PUT", f"/repos/{repo}/rulesets/{found['id']}", ruleset_body())
+            made.append(f"updated ruleset {RULESET_NAME}")
     return made
+
+
+# The one branch the ruleset leaves unprotected: it shows that publishing with a plain user token
+# works and warns. Every other branch proves that signing is enforced.
+USER_BRANCH_PATTERN = "livecheck/user-"
 
 
 def ruleset_body() -> dict[str, Any]:
@@ -197,9 +208,27 @@ def ruleset_body() -> dict[str, Any]:
         "name": RULESET_NAME,
         "target": "branch",
         "enforcement": "active",
-        "conditions": {"ref_name": {"include": ["~ALL"], "exclude": []}},
+        "conditions": {
+            "ref_name": {
+                "include": ["~ALL"],
+                "exclude": [f"refs/heads/{USER_BRANCH_PATTERN}*"],
+            }
+        },
         "rules": [{"type": "required_signatures"}],
     }
+
+
+def ruleset_differs(current: Mapping[str, Any], wanted: Mapping[str, Any]) -> bool:
+    """Whether a ruleset read from GitHub differs from `wanted` in what the suite relies on."""
+    have_ref = current.get("conditions", {}).get("ref_name", {})
+    want_ref = wanted["conditions"]["ref_name"]
+    return (
+        current.get("enforcement") != wanted["enforcement"]
+        or sorted(have_ref.get("include", [])) != sorted(want_ref["include"])
+        or sorted(have_ref.get("exclude", [])) != sorted(want_ref["exclude"])
+        or sorted(r["type"] for r in current.get("rules", []))
+        != sorted(r["type"] for r in wanted["rules"])
+    )
 
 
 def advance_dev(repo: str, token: Secret, stamp: str) -> str:
