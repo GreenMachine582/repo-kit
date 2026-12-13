@@ -379,3 +379,15 @@ def test_plain_relative_path_is_the_env_dirs_rule():
     assert plain_relative_path("src/a.py") and plain_relative_path(".venv")
     for bad in ("", " ", ".", "..", "a/../b", "/a", "\\a", "a/", "a:b", "x*", ".git", "a/.git"):
         assert not plain_relative_path(bad), bad
+
+
+def test_shipped_prs_lists_only_open_tasks_with_a_merged_pr():
+    from repo_kit.tasks import Snapshot, shipped_prs
+
+    file = _file(task("aaa"), task("bbb"), task("ccc", status="done"))
+    merged = PullRequest(7, "closed", True, False, "dev", "feat/aaa")
+    opened = PullRequest(8, "open", False, False, "dev", "feat/bbb")
+    claims = {"aaa": Claim(pr=merged), "bbb": Claim(pr=opened)}
+    states = {t.id: state(file, t.id, claims.get(t.id)) for t in file.tasks}
+    snap = Snapshot(file, states, claims, True, "")
+    assert [(t.id, pr.number) for t, pr in shipped_prs(snap)] == [("aaa", 7)]

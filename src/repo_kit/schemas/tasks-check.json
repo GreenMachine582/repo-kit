@@ -31,6 +31,36 @@
     "phases": {
       "type": "integer",
       "minimum": 0
+    },
+    "prs_known": {
+      "type": "boolean"
+    },
+    "note": {
+      "type": "string"
+    },
+    "merged": {
+      "description": "Only with --merged: the open tasks whose PR has merged",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "pr",
+          "branch"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "pr": {
+            "type": "integer"
+          },
+          "branch": {
+            "type": "string"
+          }
+        }
+      }
     }
   },
   "$defs": {

@@ -307,6 +307,22 @@ def _read_task(
     return task, result.file
 
 
+def _waiting_why(ctx: Context, task: tasks.Task, file: tasks.TaskFile) -> str:
+    """What a waiting task waits on, naming a dependency whose PR already merged: it's only the
+    task file that lags, and the lead marks it done."""
+    from repo_kit import tasks
+
+    shipped = tasks.shipped_dependencies(ctx.main, file, task, ctx.github)
+    parts = [
+        f"{d} (PR #{shipped[d]} is merged but the task is not marked done)" if d in shipped else d
+        for d in tasks.waiting_on(task, file)
+    ]
+    text = "it waits on " + ", ".join(parts)
+    if shipped:
+        text += ". Check with `rk tasks check --merged`; the lead marks them done"
+    return text
+
+
 def _require_ready(ctx: Context, task: tasks.Task, file: tasks.TaskFile) -> None:
     """Refuse with `task_not_ready` unless the task's derived state is `ready`."""
     from repo_kit import tasks
@@ -317,7 +333,7 @@ def _require_ready(ctx: Context, task: tasks.Task, file: tasks.TaskFile) -> None
     why = {
         "in_progress": f"someone already has it: a branch or PR for {task.branch} exists",
         "shipped": "its PR is merged: the lead marks it done in the task file",
-        "waiting": "it waits on " + ", ".join(tasks.waiting_on(task, file)),
+        "waiting": _waiting_why(ctx, task, file),
         "done": "it is done",
         "parked": "its phase is parked",
         "blocked": "it is blocked" + (f": {task.blocked_reason}" if task.blocked_reason else ""),
