@@ -680,13 +680,20 @@ def _pr_finishes(cwd: Path, branch: str, pr: PullRequest) -> bool:
 
 
 def _nothing_beyond_base(cwd: Path, branch: str, config: RepoConfig) -> bool:
-    """Whether `branch` has no commits of its own: its head is already in origin's copy of the
-    base it was started from (or the profile's default). Such a branch needs no PR to be
-    finished, since removing it loses no commit."""
-    base = git.config_get(cwd, f"branch.{branch}.{BASE_CONFIG_KEY}") or config.default_base
-    return git.remote_branch_exists(cwd, base) and git.is_ancestor(
-        cwd, f"refs/heads/{branch}", f"refs/remotes/origin/{base}"
+    """Whether `branch` has no commits of its own: its head is already in origin's copy or the
+    local copy of the base it was started from (or the profile's default). Such a branch needs no
+    PR to be finished, since removing it loses no commit."""
+    return any(
+        git.ref_exists(cwd, ref) and git.is_ancestor(cwd, f"refs/heads/{branch}", ref)
+        for ref in _base_refs(cwd, branch, config)
     )
+
+
+def _base_refs(cwd: Path, branch: str, config: RepoConfig) -> list[str]:
+    """The refs of the base `branch` was started from (or the profile's default): origin's copy
+    and the local branch, which `wt start --from` may have used without ever pushing it."""
+    base = git.config_get(cwd, f"branch.{branch}.{BASE_CONFIG_KEY}") or config.default_base
+    return [f"refs/remotes/origin/{base}", f"refs/heads/{base}"]
 
 
 def _ignored_outside(ignored: Sequence[str], env_dirs: Sequence[str]) -> list[str]:
@@ -782,7 +789,9 @@ def done(
                     "unmerged", f"{what} (--allow-unmerged removes it anyway)", "--allow-unmerged"
                 )
             )
-        unpushed = git.unpushed_commits(ctx.main, branch)
+        # The base's own commits (a local base never pushed) aren't this branch's to lose.
+        bases = [r for r in _base_refs(ctx.main, branch, config) if git.ref_exists(ctx.main, r)]
+        unpushed = git.unpushed_commits(ctx.main, branch, also_not=bases)
         if unpushed and not delete_unpushed:
             problems.append(
                 Problem(
