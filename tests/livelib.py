@@ -323,6 +323,7 @@ def build_publish_scenario(repo: Path) -> list[str]:
     (repo / LINK_PATH).write_text(LINK_TARGET, encoding="utf-8", newline="\n")
     git(repo, "add", EXEC_PATH, NESTED_PATH, DELETED_PATH)
     git(repo, "update-index", "--chmod=+x", EXEC_PATH)
+    (repo / EXEC_PATH).chmod(0o755)  # so a filesystem that keeps modes sees no change
     blob = subprocess.run(
         ["git", "hash-object", "-w", "--stdin"],
         cwd=repo,
