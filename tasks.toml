@@ -157,6 +157,7 @@ title = "rk wt publish: re-create local commits through the Git Data API"
 type = "feat"
 phase = "v0-7"
 owner = "lead"
+status = "done"
 depends_on = ["wt-publish-spike"]
 summary = """
 Advance the remote fast-forward only, check the tree matches, and move the local branch. Never `--force`. MC passes the
@@ -168,6 +169,43 @@ acceptance = [
   "The local branch moves to the published commits",
   "No code path forces a push, and the token comes only from GH_TOKEN",
   "Published commits send no author or committer, so GitHub signs them as the App; the local author is kept as a Co-authored-by trailer",
+]
+
+[[tasks]]
+id = "review-md"
+title = "A seeded REVIEW.md: each repo's review rules, in a shape agents read"
+type = "feat"
+phase = "v0-7"
+owner = "lead"
+priority = 3
+size = "s"
+summary = "MC's review gate reads it. Seeded, so each repo owns its rules after creation; the shape is documented so both sides agree on it."
+acceptance = [
+  "templates/common/REVIEW.md, seeded: sections for Blockers, Nits (with the cap of 5), Out of scope, and repo-specific rules",
+  "docs/shared-files.md documents the sections and that REVIEW.md is seeded",
+  "A repo made from the python-lib or python-service starter gets it through bootstrap",
+  "rk sync is run and its result committed, so pr-checks / managed-files passes",
+]
+
+[[tasks]]
+id = "wt-done-throwaway"
+title = "rk wt done finishes a branch with nothing beyond a local base"
+type = "fix"
+phase = "v0-7"
+owner = "lead"
+priority = 3
+size = "s"
+summary = """
+MC's diff-checking scouts work in a throwaway worktree from `rk wt start --from <builder branch>`, where the builder's
+branch is local and never pushed. `wt done` refuses those today: with no PR, `_nothing_beyond_base` only checks the
+base on origin, and the base's own commits count as unpushed. Under RK_UNATTENDED the overrides are rejected, so MC
+could never remove them.
+"""
+acceptance = [
+  "A branch with no commits beyond its base is finished, even when the base is a local branch",
+  "Commits that are on the base don't count as unpushed",
+  "No override flag is needed, and the existing refusals for real unpushed or unmerged work still hold",
+  "Tests cover a throwaway worktree started from a local, unpushed base",
 ]
 
 # --- 1.0 -------------------------------------------------------------------------------------
@@ -390,3 +428,39 @@ phase = "future"
 owner = "lead"
 summary = "`ruff`/pytest config blocks, PR template, issue templates, `CODEOWNERS`, `SECURITY.md`."
 acceptance = ["Each file that repeats across repos is a managed template"]
+
+[[tasks]]
+id = "code-owner-review"
+title = "Opt-in code-owner review in the rulesets, with a managed CODEOWNERS"
+type = "feat"
+phase = "future"
+owner = "lead"
+summary = """
+Only for repos where PRs come from the bot or App: with one human maintainer, a required code-owner review would
+block that person's own PRs. Picks up CODEOWNERS from more-managed-files.
+"""
+acceptance = [
+  "A [review] table in .repo-kit.toml with code_owner_review = false by default; unknown keys stay errors",
+  "When true, the dev and main rulesets set require_code_owner_review and required_approving_review_count = 1, as Python dicts",
+  "CODEOWNERS becomes a managed template naming the repo's owner",
+  "rk github diff shows the change and rk github apply still asks first",
+]
+
+[[tasks]]
+id = "plugin-policy-hook"
+title = "Plugin PreToolUse hook backed by `rk hook pretool`: allow, ask or block"
+type = "feat"
+phase = "future"
+owner = "lead"
+summary = """
+Gives plain Claude sessions in an rk-managed repo the same guardrails MC's tool-policy gives its workers. Changes the
+plugin from skills only to skills plus one hook (docs/architecture.md). The hook stays a thin caller and the engine
+lives in rk (call, don't copy).
+"""
+acceptance = [
+  "`rk hook pretool` reads the hook JSON on stdin and prints allow, ask or block with a reason; standard library only",
+  "Rules live in a [policy] table in .repo-kit.toml; built-ins block force-push, rebase onto shared branches and writes outside the worktree",
+  "plugins/repo-kit declares the hook; plugin validation in CI covers it",
+  "Unit tests cover each answer and rule order; works on Windows (pathlib, argument lists)",
+  "docs/architecture.md and a new docs page describe the hook and its rules",
+]
