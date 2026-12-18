@@ -25,9 +25,8 @@ Done when `rk fleet doctor` is all OK from the MC container.
 Done when every command MC calls has `--json` on the envelope.
 
 - [ ] **(you)** Release 0.8: wt publish, upgrade installs rk, REVIEW.md, wt done fix
-- [ ] **(lead)** A live-fire suite in tests/live, run by the owner against real GitHub
 - [ ] **(you)** Live check of rk wt publish with an App token before release
-- [ ] **(lead)** `rk tasks check --merged`: tasks whose PR merged but aren't marked done
+- [ ] **(lead)** rk commit: commit a message given as data, checked by the commit rule
 
 ## 1.0: rk as the agent API, 1.0
 
@@ -39,6 +38,7 @@ Done when the API is frozen and MC's own repos are managed by rk.
 
 Registered, not planned. Each is picked up on its own, after Phase 4, unless pulled forward.
 
+- **(lead)** rk wt done finishes a branch whose head is in its base, even with a PR
 - **(lead)** use-local-gth extra: a managed scripts/use-local-gth.sh
 - **(lead)** More repo starters: web app, CLI, infra
 - **(lead)** Issue → task import (one-way)
