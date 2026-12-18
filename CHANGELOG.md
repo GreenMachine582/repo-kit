@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.8.0](https://github.com/GreenMachine582/repo-kit/compare/v0.7.0...v0.8.0) (2026-12-18)
+
+
+### Features
+
+* **tasks:** add rk tasks check --merged and name merged dependencies in wt start --task ([e80abc8](https://github.com/GreenMachine582/repo-kit/commit/e80abc884edff14d680deb40eda1b49c4384cd4f))
+* **templates:** seed a REVIEW.md with review rules in every repo ([0f6018e](https://github.com/GreenMachine582/repo-kit/commit/0f6018eb6050e50bf5f9da219f94534940583370))
+* **upgrade:** rk upgrade installs the release's rk itself, and a lock is never trimmed ([50b3122](https://github.com/GreenMachine582/repo-kit/commit/50b31228f0b25d0412b839f9427883ebd5d0268f))
+* **wt:** add rk wt publish, which publishes commits through the Git Data API ([db95940](https://github.com/GreenMachine582/repo-kit/commit/db959408daca2a5036b9d456b72ac5b3fbaf5891))
+
+
+### Bug Fixes
+
+* **sync:** refuse an unknown lock layer only from an older rk ([8d4bbbb](https://github.com/GreenMachine582/repo-kit/commit/8d4bbbb4f3b586553e5abec228872ff48715ae61))
+* **upgrade:** keep the extras/tasks layer and record no commit for unmanaged callers ([5f08e28](https://github.com/GreenMachine582/repo-kit/commit/5f08e2866088024badbdc5aa00200a7e2a8d7220))
+* **wt:** let wt done finish a branch with nothing beyond a local base ([7e0b572](https://github.com/GreenMachine582/repo-kit/commit/7e0b5720d5d737a86b44e5bd2edeb7bb6c61d302))
+* **wt:** send a deleted file's old mode to the Git Data API ([16bad2b](https://github.com/GreenMachine582/repo-kit/commit/16bad2b6316c3dd780ba3706e82a7b36e057e0d1))
+
 ## [0.7.0](https://github.com/GreenMachine582/repo-kit/compare/v0.6.0...v0.7.0) (2026-12-05)
 
 
