@@ -31,7 +31,9 @@ from livelib import (
     gh_user,
     git,
     installation_token,
+    leftover_branches,
     live_app,
+    live_branch,
     live_enabled,
     load_app_key,
     rk_description,
@@ -95,8 +97,8 @@ class Live:
         return run_rk(args, cwd, token, self.config_file, self.rk)
 
     def start_branch(self, label: str) -> tuple[str, Path]:
-        """A fresh `livecheck/<label>-<ts>` worktree from origin/dev, made by `rk wt start`."""
-        branch = f"livecheck/{label}-{int(time.time())}"
+        """A fresh `test/livecheck-<label>-<ts>` worktree from origin/dev, made by `rk wt start`."""
+        branch = live_branch(label, int(time.time()))
         self.branches.append(branch)
         started = self.run(["wt", "start", branch, "--no-setup", "--json"], self.clone, None)
         assert started.code == 0 and started.doc, f"wt start failed: {started.stderr[-400:]}"
@@ -139,5 +141,5 @@ def live(tmp_path_factory: pytest.TempPathFactory, results: Results) -> Iterator
         subprocess.run(
             ["git", "worktree", "remove", "--force", str(path)], cwd=clone, capture_output=True
         )
-    for branch in session.branches:
+    for branch in {*session.branches, *leftover_branches(repo, token)}:
         delete_branch(repo, token, branch)

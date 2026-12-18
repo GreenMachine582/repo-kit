@@ -71,7 +71,7 @@ key, through rk's own loader, and nothing is written to disk. The key is never p
    your own `gh` login, seeds it with a signed README if it has no commits, then adds a `dev` branch and the `rk-live-signed` ruleset. If the App isn't installed, the run
    fails with "install gth-release-bot on <repo>". Setup is idempotent, and it updates a ruleset an older run made.
 
-The ruleset requires signatures on every branch except `livecheck/user-*`. That one branch shows that publishing with
+The ruleset requires signatures on every branch except `test/livecheck-user-*`. That one branch shows that publishing with
 a plain user token works and warns. Every other branch proves signing is enforced.
 
 ### Run
@@ -97,7 +97,7 @@ RK_LIVE=1 .venv/bin/python -m pytest tests/live -n0
   record its path and version.
 - Each run writes `.live-results\<date>-<repo>.md` (git-ignored): each test's result, the rk version, the repo and
   the user-token exit code. It holds no secrets.
-- Each run deletes its `livecheck/*` branches and worktrees.
+- Each run deletes its `test/livecheck-*` branches and worktrees.
 - Optional: `RK_LIVE_REPO=owner/name` (default `GreenMachine582/rk-scratch`), and `RK_LIVE_APP=pr-bot` to use
   gth-pr-bot instead of gth-release-bot.
 

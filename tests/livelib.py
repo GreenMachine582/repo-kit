@@ -291,9 +291,23 @@ def ensure_repo(repo: str, token: Secret) -> list[str]:
     return made
 
 
+# Every branch the suite makes: `rk wt start` wants `<type>/<description>` with a Conventional
+# Commits type, so they are `test/livecheck-<label>-<ts>`.
+BRANCH_PREFIX = "test/livecheck-"
+OLD_BRANCH_PREFIX = "livecheck/"  # earlier runs, before rk's branch rule was checked
+LABELS = ("control", "app", "user", "notoken")
 # The one branch the ruleset leaves unprotected: it shows that publishing with a plain user token
 # works and warns. Every other branch proves that signing is enforced.
-USER_BRANCH_PATTERN = "livecheck/user-"
+USER_BRANCH_PATTERN = f"{BRANCH_PREFIX}user-"
+
+
+def live_branch(label: str, stamp: int) -> str:
+    return f"{BRANCH_PREFIX}{label}-{stamp}"
+
+
+def user_config_text(worktrees: Path) -> str:
+    """The user config the `rk` subprocesses read (REPO_KIT_CONFIG): just the worktree root."""
+    return f'worktree_root = "{worktrees.as_posix()}"' + chr(10)
 
 
 def ruleset_body() -> dict[str, Any]:
@@ -342,7 +356,19 @@ def advance_dev(repo: str, token: Secret, stamp: str) -> str:
 
 
 def delete_branch(repo: str, token: Secret, branch: str) -> None:
+    """Delete `branch` on origin. One that was never pushed (404 or 422) is not an error."""
     api("DELETE", f"/repos/{repo}/git/refs/heads/{branch}", token, ok_status=(404, 422))
+
+
+def leftover_branches(repo: str, token: Secret) -> list[str]:
+    """The suite's branches still on origin, from this or an earlier run."""
+    found: list[str] = []
+    for prefix in (BRANCH_PREFIX, OLD_BRANCH_PREFIX):
+        _, refs = api(
+            "GET", f"/repos/{repo}/git/matching-refs/heads/{prefix}", token, ok_status=(404,)
+        )
+        found += [r["ref"].removeprefix("refs/heads/") for r in refs or []]
+    return found
 
 
 # --- git and rk, locally ------------------------------------------------------------------------
