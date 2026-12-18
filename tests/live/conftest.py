@@ -114,10 +114,10 @@ def live(tmp_path_factory: pytest.TempPathFactory, results: Results) -> Iterator
     try:
         app = load_app_key(live_app(os.environ))
         token = installation_token(app.client_id, app.key, repo)
+        del app
+        ensure_repo(repo, token)
     except LiveError as exc:
         pytest.fail(str(exc), pytrace=False)
-    del app
-    ensure_repo(repo)
 
     root = tmp_path_factory.mktemp("rk-live")
     worktrees = root / "wt"
