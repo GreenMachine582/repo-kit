@@ -70,7 +70,7 @@ def test_app_token_publishes_verified_commits(live):
 
 
 def test_user_token_publishes_unverified_with_a_warning(live):
-    # `livecheck/user-*` is excluded from the ruleset, so this publish lands (unsigned).
+    # `test/livecheck-user-*` is excluded from the ruleset, so this publish lands (unsigned).
     branch, wt = _prepare(live, "user")
     run = live.run(["wt", "publish", "--json"], wt, user_token())
     live.results.notes["user token exit code"] = str(run.code)

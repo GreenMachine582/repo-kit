@@ -82,7 +82,7 @@ def test_the_ruleset_requires_signatures_everywhere():
     body = ruleset_body()
     assert body["rules"] == [{"type": "required_signatures"}]
     assert body["conditions"]["ref_name"]["include"] == ["~ALL"]
-    assert body["conditions"]["ref_name"]["exclude"] == ["refs/heads/livecheck/user-*"]
+    assert body["conditions"]["ref_name"]["exclude"] == ["refs/heads/test/livecheck-user-*"]
 
 
 def test_a_stale_ruleset_is_seen_as_different():
@@ -229,3 +229,56 @@ def test_a_repo_with_commits_is_not_seeded(monkeypatch):
     made, calls = _fake_github(monkeypatch, empty=False)
     assert not any(method == "PUT" for method, _ in calls)
     assert "seeded the empty repo with a README" not in made
+
+
+def _labels_used():
+    import re
+    from pathlib import Path
+
+    text = (Path(__file__).parents[1] / "live" / "test_live_wt_publish.py").read_text("utf-8")
+    return set(re.findall(r'(?:start_branch|_prepare)\((?:live, )?"(\w+)"', text))
+
+
+def test_every_branch_the_suite_makes_passes_rks_own_branch_rule():
+    import fnmatch
+
+    from livelib import LABELS, live_branch, ruleset_body
+
+    from repo_kit.worktree import validate_branch
+
+    assert _labels_used() == set(LABELS)
+    exclude = ruleset_body()["conditions"]["ref_name"]["exclude"]
+    excluded = []
+    for label in LABELS:
+        branch = live_branch(label, 1797578993)
+        validate_branch(branch)
+        if any(fnmatch.fnmatchcase(f"refs/heads/{branch}", pattern) for pattern in exclude):
+            excluded.append(label)
+    assert excluded == ["user"]
+
+
+def test_the_user_config_the_suite_writes_is_one_rk_reads(tmp_path):
+    from livelib import user_config_text
+
+    from repo_kit.config import load_user_config
+
+    path = tmp_path / "user-config.toml"
+    path.write_text(user_config_text(tmp_path / "wt"), encoding="utf-8")
+    assert load_user_config(path).worktree_root == tmp_path / "wt"
+
+
+def test_leftover_branches_covers_both_prefixes(monkeypatch):
+    import livelib
+
+    seen = []
+
+    def api(method, path, token, body=None, **kw):
+        seen.append(path)
+        name = "test/livecheck-app-1" if "test/livecheck-" in path else "livecheck/app-1"
+        return 200, [{"ref": f"refs/heads/{name}"}]
+
+    monkeypatch.setattr(livelib, "api", api)
+    assert livelib.leftover_branches("o/r", Secret("t")) == [
+        "test/livecheck-app-1",
+        "livecheck/app-1",
+    ]
