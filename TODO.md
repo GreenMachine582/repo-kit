@@ -25,7 +25,6 @@ Done when `rk fleet doctor` is all OK from the MC container.
 Done when every command MC calls has `--json` on the envelope.
 
 - [ ] **(you)** Release 0.8: wt publish, upgrade installs rk, REVIEW.md, wt done fix
-- [ ] **(you)** Live check of rk wt publish with an App token before release
 - [ ] **(lead)** rk commit: commit a message given as data, checked by the commit rule
 
 ## 1.0: rk as the agent API, 1.0

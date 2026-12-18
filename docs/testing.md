@@ -125,6 +125,18 @@ RK_LIVE=1 .venv/bin/python -m pytest tests/live -n0
 |---|---|
 | `test_live_wt_publish.py`: an unsigned push is rejected; an App token publishes Verified commits (executable, nested file, symlink, deletion, a two-parent merge, the same tree, `Co-authored-by`); a user token publishes unverified with a warning; no token exits 3 with `no_token` and moves nothing | `publish.py`, `rk wt publish`, the `GitHub` tree or commit calls, or the signed-commit rulesets |
 
+### Last run
+
+2026-12-18, on `GreenMachine582/rk-scratch`, with rk 0.7.0 from the live-suite hardening branch (after #124's
+deletion-mode fix). All four tests in `test_live_wt_publish.py` passed:
+
+- An unsigned push was rejected.
+- An App token scoped to the repo (`contents: write`, `pull_requests: read`) published 3 commits, all Verified.
+- A user token published 3 commits, unverified, with the warning and exit 0.
+- With no token, publish exited 3.
+
+This closes the live check of `rk wt publish` for 0.8.
+
 ## 🔴 Live checks in the pilot
 
 Once, against real GitHub, in Phase 2:
