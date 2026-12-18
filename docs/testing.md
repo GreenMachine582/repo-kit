@@ -53,42 +53,59 @@ pytest against a bare origin and clones, with a fake PR store behind the `github
 
 ## 🔴 Live suite
 
-`tests/live/` re-runs the checks a release touches against real GitHub. Only the repo owner runs it: it needs the
-App's private key and the App installed on a scratch repo. **Agents never run it, and CI never collects it**:
-`testpaths` in `pyproject.toml` is `tests/unit` and `tests/scenarios`, so a bare `pytest` skips it, and it skips
-itself too when the variables below are unset (the skip reason names the missing ones).
+`tests/live/` re-runs the checks a release touches against real GitHub. Only the repo owner runs it. **Agents never run
+it, and CI never collects it**: `testpaths` in `pyproject.toml` is `tests/unit` and `tests/scenarios`, and the suite
+skips itself unless `RK_LIVE=1`, so a bare `pytest tests/live` decrypts nothing.
+
+It reads one App (gth-release-bot) from the `rk secrets` store. sops decrypts it in memory with this machine's age
+key, through rk's own loader, and nothing is written to disk. The key is never printed. The App token goes only in the
+`Authorization` header and in the `GH_TOKEN` of the `rk` subprocess, never in a command line.
 
 ### Setup (once)
 
-1. Create `GreenMachine582/rk-scratch` (or choose another and set `RK_LIVE_REPO`). The suite makes it itself if it is
-   missing (`gh repo create --private --add-readme`, with your own `gh` login), then adds a `dev` branch and the
-   `rk-live-signed` ruleset (required signatures on every branch except `livecheck/user-*`: that one branch shows
-   that publishing with a plain user token works and warns, and every other branch proves signing is enforced). All of
-   it is idempotent, and a ruleset an older run made is updated to match.
-2. Install `gth-release-bot` on that repo. Without it the run fails with "install gth-release-bot on <repo>".
-3. Have the App's private key as a PEM file on this machine, and `gh auth login` done (it also needs `git` to
-   authenticate over https: `gh auth setup-git`).
+1. `rk secrets show` lists gth-release-bot with its key present. If not, store it with `rk secrets set-app release-bot`
+   ([github-app.md](github-app.md)).
+2. `sops` is on `PATH`.
+3. `gh auth login`, then `gh auth setup-git` (git needs it to push over https).
+4. Install gth-release-bot on `GreenMachine582/rk-scratch`. The suite creates that private repo if it is missing, with
+   your own `gh` login, then adds a `dev` branch and the `rk-live-signed` ruleset. If the App isn't installed, the run
+   fails with "install gth-release-bot on <repo>". Setup is idempotent, and it updates a ruleset an older run made.
+
+The ruleset requires signatures on every branch except `livecheck/user-*`. That one branch shows that publishing with
+a plain user token works and warns. Every other branch proves signing is enforced.
 
 ### Run
 
-```bash
-export RK_LIVE_APP_CLIENT_ID=<the App's client id>
-export RK_LIVE_APP_KEY=<path to the PEM file>
-# optional: export RK_LIVE_REPO=owner/name   (default GreenMachine582/rk-scratch)
-uv run --extra dev --extra live pytest tests/live -n0
+From the repo root, in PowerShell:
+
+```powershell
+uv pip install --python .venv\Scripts\python.exe -e ".[dev,live]"
+$env:RK_LIVE = "1"
+.venv\Scripts\python.exe -m pytest tests\live -n0
+Remove-Item Env:RK_LIVE
 ```
 
-`-n0` is required (the results file is written by one process). The `rk` it tests is the one on `PATH`, which
-`uv run` takes from this checkout's `.venv`; the run records `rk --version`. The key is read in-process and never
-printed. The JWT and installation token are never printed or put in a command line: `rk` gets the token only through
-one subprocess's `GH_TOKEN`. Each run deletes its `livecheck/*` branches and worktrees, and writes
-`.live-results/<date>-<repo>.md` (git-ignored: per-test result, rk version, repo, the user-token exit code, no secrets).
+On Linux or macOS:
+
+```bash
+uv pip install --python .venv/bin/python -e ".[dev,live]"
+RK_LIVE=1 .venv/bin/python -m pytest tests/live -n0
+```
+
+- `-n0` is required: one process writes the results file.
+- The `rk` under test is the one next to that Python (`.venv\Scripts\rk.exe`), else the first on `PATH`. The results
+  record its path and version.
+- Each run writes `.live-results\<date>-<repo>.md` (git-ignored): each test's result, the rk version, the repo and
+  the user-token exit code. It holds no secrets.
+- Each run deletes its `livecheck/*` branches and worktrees.
+- Optional: `RK_LIVE_REPO=owner/name` (default `GreenMachine582/rk-scratch`), and `RK_LIVE_APP=pr-bot` to use
+  gth-pr-bot instead of gth-release-bot.
 
 ### Which change calls for which run
 
 | Check | Run it when a change touches |
 |---|---|
-| `test_live_wt_publish.py`: unsigned push rejected; App token publishes Verified commits (executable, nested file, symlink, deletion, merge commit with two parents, same tree, `Co-authored-by`); a user token publishes unverified with a warning, on the one branch the ruleset leaves open; no token exits 3 with `no_token` and moves nothing | `publish.py`, `rk wt publish`, `GitHub` tree or commit calls, or the signed-commit rulesets |
+| `test_live_wt_publish.py`: an unsigned push is rejected; an App token publishes Verified commits (executable, nested file, symlink, deletion, a two-parent merge, the same tree, `Co-authored-by`); a user token publishes unverified with a warning; no token exits 3 with `no_token` and moves nothing | `publish.py`, `rk wt publish`, the `GitHub` tree or commit calls, or the signed-commit rulesets |
 
 ## 🔴 Live checks in the pilot
 

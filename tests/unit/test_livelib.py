@@ -4,15 +4,22 @@ import subprocess
 from datetime import UTC, datetime
 
 import pytest
+from fakes import PEM, RELEASE_PEM, stored_credentials
 from livelib import (
     DELETED_PATH,
     EXEC_PATH,
     LINK_PATH,
+    SKIP_REASON,
+    LiveError,
     Results,
     Secret,
     app_jwt_claims,
     build_publish_scenario,
     configure_clone,
+    find_rk,
+    live_app,
+    live_enabled,
+    load_app_key,
     rk_env,
     ruleset_body,
 )
@@ -111,3 +118,59 @@ def test_the_scenario_commits_modes_nesting_and_a_deletion(tmp_path, git_env):
         ["git", "status", "--porcelain"], cwd=repo, capture_output=True, text=True, check=True
     ).stdout
     assert status == ""
+
+
+def test_the_suite_runs_only_with_an_explicit_opt_in():
+    assert not live_enabled({})
+    assert not live_enabled({"RK_LIVE": "0"}) and not live_enabled({"RK_LIVE": "true"})
+    assert live_enabled({"RK_LIVE": "1"})
+    assert SKIP_REASON == "live suite: set RK_LIVE=1"
+
+
+def test_the_app_is_the_release_bot_unless_chosen():
+    from repo_kit.credentials import PR_BOT, RELEASE_BOT
+
+    assert live_app({}) is RELEASE_BOT
+    assert live_app({"RK_LIVE_APP": "pr-bot"}) is PR_BOT
+    with pytest.raises(LiveError, match="unknown App"):
+        live_app({"RK_LIVE_APP": "nope"})
+
+
+def test_the_app_loads_through_a_fake_sops_and_the_key_never_shows(tmp_path):
+    from repo_kit.config import UserConfig
+    from repo_kit.credentials import PR_BOT, RELEASE_BOT
+
+    path, sops = stored_credentials(tmp_path)
+    config = UserConfig(secrets_file=str(path))
+    src = tmp_path / "config.toml"
+
+    release = load_app_key(RELEASE_BOT, sops, src, config)
+    assert release.client_id == "Iv23rel" and release.key.reveal() == RELEASE_PEM
+    assert load_app_key(PR_BOT, sops, src, config).key.reveal() == PEM
+
+    results = Results("o/r", "rk 0.7.0 (x)", {"t": "PASSED"}, {"app": repr(release)})
+    for text in (repr(release), str(release), results.render(), SKIP_REASON):
+        assert "BEGIN" not in text and "MAMCAQI" not in text and RELEASE_PEM not in text
+
+
+def test_a_store_that_cant_be_read_fails_with_rks_own_message(tmp_path):
+    from repo_kit.config import UserConfig
+    from repo_kit.credentials import RELEASE_BOT
+
+    path, sops = stored_credentials(tmp_path)
+    sops.readable = False
+    with pytest.raises(LiveError, match="no matching age key"):
+        load_app_key(RELEASE_BOT, sops, tmp_path / "c.toml", UserConfig(secrets_file=str(path)))
+    with pytest.raises(LiveError, match="rk secrets init"):
+        load_app_key(RELEASE_BOT, sops, tmp_path / "c.toml", UserConfig())
+
+
+def test_the_rk_beside_python_is_preferred(tmp_path, monkeypatch):
+    import sys
+
+    name = "rk.exe" if sys.platform == "win32" else "rk"
+    fake = tmp_path / "python"
+    fake.write_text("", encoding="utf-8")
+    (tmp_path / name).write_text("", encoding="utf-8")
+    monkeypatch.setattr(sys, "executable", str(fake))
+    assert find_rk() == str(tmp_path / name)
