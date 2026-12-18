@@ -80,3 +80,30 @@ def test_pr_from_api_marks_forks_and_deleted_forks(head_repo):
         }
     )
     assert pr.from_fork
+
+
+def test_tree_changes_keep_the_old_mode_of_a_deleted_file(tmp_path, git_env):
+    import subprocess
+
+    from repo_kit import git as rkgit
+
+    def run(*args, **kw):
+        return subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True, **kw)
+
+    run("init", "-q", "-b", "main")
+    for name, mode in (("plain.txt", "100644"), ("run.sh", "100755")):
+        (tmp_path / name).write_text("x", encoding="utf-8")
+        run("add", name)
+        run("update-index", "--chmod=" + ("+x" if mode == "100755" else "-x"), name)
+    link = run("hash-object", "-w", "--stdin", input=b"plain.txt").stdout.decode().strip()
+    run("update-index", "--add", "--cacheinfo", f"120000,{link},link")
+    run("commit", "-q", "-m", "base")
+    run("rm", "-q", "-f", "plain.txt", "run.sh", "link")
+    run("commit", "-q", "-m", "drop")
+
+    changes = {c.path: c for c in rkgit.tree_changes(tmp_path, "HEAD~1", "HEAD")}
+    assert {p: (c.mode, c.sha) for p, c in changes.items()} == {
+        "plain.txt": ("100644", None),
+        "run.sh": ("100755", None),
+        "link": ("120000", None),
+    }

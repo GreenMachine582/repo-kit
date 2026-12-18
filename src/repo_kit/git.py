@@ -427,7 +427,8 @@ def tree_sha(cwd: Path, commit: str) -> str:
 
 @dataclass(frozen=True)
 class TreeChange:
-    """A path a commit sets (`sha` given) or deletes (`sha` None), with its mode."""
+    """A path a commit sets (`sha` given) or deletes (`sha` None), with its mode. A deletion keeps
+    the mode the file had: the Git Data API refuses a tree entry without a real one."""
 
     path: str
     mode: str
@@ -450,9 +451,11 @@ def tree_changes(cwd: Path, parent: str | None, commit: str) -> list[TreeChange]
     for meta, path in zip(fields[0::2], fields[1::2], strict=False):
         if not meta.startswith(":"):
             continue
-        _old_mode, new_mode, _old_sha, new_sha, _status = meta[1:].split()
+        old_mode, new_mode, _old_sha, new_sha, _status = meta[1:].split()
         deleted = new_sha == _NULL_SHA
-        changes.append(TreeChange(path, new_mode, None if deleted else new_sha))
+        changes.append(
+            TreeChange(path, old_mode if deleted else new_mode, None if deleted else new_sha)
+        )
     return changes
 
 
