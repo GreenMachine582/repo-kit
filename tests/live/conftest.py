@@ -1,9 +1,11 @@
 """Live-fire fixtures: real GitHub, run only by the repo owner (docs/testing.md#live-suite).
 
-Everything skips unless RK_LIVE=1, so a bare `pytest tests/live` decrypts nothing. The App comes
-from the rk secrets store, decrypted in memory by sops and never printed; tokens live in `Secret`
-objects that print as nothing, and reach `rk` only through one subprocess's GH_TOKEN. Agents and CI
-never run this.
+Everything skips unless RK_LIVE=1, and also when CLAUDECODE or RK_UNATTENDED is set, so a bare
+`pytest tests/live` or an agent's run decrypts nothing. The App comes from the rk secrets store,
+decrypted in memory by sops and never printed; tokens live in `Secret` objects that print as
+nothing, are scoped to the scratch repo, and reach `rk` only through one subprocess's GH_TOKEN.
+Failures print short tracebacks (no function arguments, no locals), and every report is scrubbed of
+each registered secret. Agents and CI never run this.
 """
 
 from __future__ import annotations
@@ -24,6 +26,7 @@ from livelib import (
     RkRun,
     Secret,
     advance_dev,
+    agent_refusal,
     configure_clone,
     delete_branch,
     ensure_repo,
@@ -31,11 +34,15 @@ from livelib import (
     gh_user,
     git,
     installation_token,
+    known_secrets,
     leftover_branches,
     live_app,
     live_branch,
     live_enabled,
+    live_on,
+    live_repo,
     load_app_key,
+    redact_report,
     rk_description,
     run_rk,
 )
@@ -43,25 +50,48 @@ from livelib import (
 _results: Results | None = None
 
 
+def _is_live(nodeid: str) -> bool:
+    return "tests/live" in nodeid.replace("\\", "/")
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    if live_on(os.environ):
+        # A long traceback prints each frame's arguments, and a plain-string key or GH_TOKEN can
+        # sit in a library frame (pyjwt, subprocess, http.client). Short entries print neither.
+        config.option.tbstyle = "short"
+        config.option.showlocals = False
+
+
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    if live_enabled(os.environ):
+    if live_on(os.environ):
         return
-    skip = pytest.mark.skip(reason=SKIP_REASON)
+    reason = SKIP_REASON if not live_enabled(os.environ) else agent_refusal(os.environ)
+    skip = pytest.mark.skip(reason=reason or SKIP_REASON)
     for item in items:
-        if "tests/live" in item.nodeid.replace("\\", "/"):
+        if _is_live(item.nodeid):
             item.add_marker(skip)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]) -> pytest.TestReport:
+    report: pytest.TestReport = yield
+    if _is_live(item.nodeid):
+        redact_report(report, known_secrets())
+    return report
 
 
 def _get_results() -> Results | None:
     global _results
-    if _results is None and live_enabled(os.environ):
-        _results = Results(os.environ.get("RK_LIVE_REPO", DEFAULT_REPO), rk_description(find_rk()))
+    if _results is None and live_on(os.environ):
+        _results = Results(
+            os.environ.get("RK_LIVE_REPO") or DEFAULT_REPO, rk_description(find_rk())
+        )
     return _results
 
 
 def pytest_runtest_logreport(report: pytest.TestReport) -> None:
     _results = _get_results()
-    if "tests/live" not in report.nodeid.replace("\\", "/") or _results is None:
+    if not _is_live(report.nodeid) or _results is None:
         return
     if report.when == "call" or (report.when == "setup" and report.outcome != "passed"):
         _results.outcomes[report.nodeid.split("::", 1)[-1]] = report.outcome.upper()
@@ -110,10 +140,10 @@ class Live:
 
 @pytest.fixture(scope="session")
 def live(tmp_path_factory: pytest.TempPathFactory, results: Results) -> Iterator[Live]:
-    repo = results.repo
-    # Load the App first: nothing has set REPO_KIT_CONFIG, and the temp user config below goes
-    # only into the environment of the `rk` subprocesses.
+    # Check the repo, then load the App: nothing has set REPO_KIT_CONFIG yet, and the temp user
+    # config below goes only into the environment of the `rk` subprocesses.
     try:
+        repo = live_repo(os.environ)
         app = load_app_key(live_app(os.environ))
         token = installation_token(app.client_id, app.key, repo)
         del app

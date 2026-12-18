@@ -242,8 +242,8 @@ re-run the checks a release touches. Agents build the suite and never run it; th
 collect it.
 """
 acceptance = [
-  "tests/live/ is outside testpaths, needs the `live` extra (pyjwt[crypto]), and skips with the missing env vars named",
-  "Inputs come only from RK_LIVE_REPO, RK_LIVE_APP_CLIENT_ID and RK_LIVE_APP_KEY; no key or token is printed or passed in argv",
+  "tests/live/ is outside testpaths, needs the `live` extra (pyjwt[crypto]), and skips unless RK_LIVE=1, or when CLAUDECODE or RK_UNATTENDED is set",
+  "The App comes from the rk secrets store (sops, in memory); no key or token is printed, passed in argv or left in a failure report, and the token covers only the *-scratch repo",
   "test_live_wt_publish.py covers wt-publish-live-check's acceptance, with idempotent setup of the scratch repo, ruleset and branches",
   "Each run writes a results file with no secrets, and docs/testing.md maps each check to the changes that call for it",
 ]
@@ -254,10 +254,15 @@ title = "Live check of rk wt publish with an App token before release"
 type = "test"
 phase = "v0-7"
 owner = "you"
+status = "done"
 priority = 1
 size = "s"
 depends_on = ["live-suite"]
-summary = "#114 was tested against FakeGitHub only (the scratch repo was gone). MC's publish-pr switches to it, so prove it live first."
+summary = """
+#114 was tested against FakeGitHub only (the scratch repo was gone). MC's publish-pr switches to it, so prove it live first.
+Held on 2026-12-18 on rk-scratch, after #124's deletion-mode fix and with the token scoped to the repo: 4 passed, App
+commits Verified, user-token commits unverified with the warning, no token exits 3. See docs/testing.md#last-run.
+"""
 acceptance = [
   "Run with tests/live/test_live_wt_publish.py",
   "On a scratch repo with dev requiring signed commits: a branch with an executable, a symlink, a deletion and a dev merge publishes, every commit Verified",

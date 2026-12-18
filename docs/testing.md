@@ -61,6 +61,23 @@ It reads one App (gth-release-bot) from the `rk secrets` store. sops decrypts it
 key, through rk's own loader, and nothing is written to disk. The key is never printed. The App token goes only in the
 `Authorization` header and in the `GH_TOKEN` of the `rk` subprocess, never in a command line.
 
+### What keeps secrets out
+
+- **Opt-in, and never for agents.** It runs only with `RK_LIVE=1`. If `CLAUDECODE` (set in Claude Code's shells) or
+  `RK_UNATTENDED` is set too, it skips before anything is decrypted. This is a guard rail, not a lock. The real
+  boundary is the age key: whoever can run code as you on this machine can already decrypt the store, so the suite
+  adds no access. It only makes running it by accident hard.
+- **Nothing prints.** Keys and tokens live in `Secret` objects whose `repr` and `str` say nothing. Every secret value
+  is registered, so each test report and its captured output are scrubbed of it. Tracebacks are short: pytest's long
+  form prints each frame's arguments, and a library frame (pyjwt, `subprocess`, `http.client`) can hold the plain key
+  or `GH_TOKEN`. A bad key, a network error or an `rk` that won't start becomes a `LiveError` with a redacted message
+  and no chained traceback.
+- **A narrow token.** The installation token covers the scratch repo only, with `contents: write` and
+  `pull_requests: read`. It can't reach the other repos the App is installed on, and it expires within the hour.
+- **Scratch repos only.** `RK_LIVE_REPO` must be `owner/<name>-scratch`. The suite adds a ruleset that requires
+  signatures on every branch, and deletes its branches, so it refuses any other repo.
+- **Nothing on disk.** The temp user config holds only `worktree_root`. The results file holds fixed text and counts.
+
 ### Setup (once)
 
 1. `rk secrets show` lists gth-release-bot with its key present. If not, store it with `rk secrets set-app release-bot`
@@ -98,7 +115,8 @@ RK_LIVE=1 .venv/bin/python -m pytest tests/live -n0
 - Each run writes `.live-results\<date>-<repo>.md` (git-ignored): each test's result, the rk version, the repo and
   the user-token exit code. It holds no secrets.
 - Each run deletes its `test/livecheck-*` branches and worktrees.
-- Optional: `RK_LIVE_REPO=owner/name` (default `GreenMachine582/rk-scratch`), and `RK_LIVE_APP=pr-bot` to use
+- Run it in your own terminal, not in a shell Claude Code started: there `CLAUDECODE` is set and it skips.
+- Optional: `RK_LIVE_REPO=owner/<name>-scratch` (default `GreenMachine582/rk-scratch`), and `RK_LIVE_APP=pr-bot` to use
   gth-pr-bot instead of gth-release-bot.
 
 ### Which change calls for which run
@@ -106,6 +124,18 @@ RK_LIVE=1 .venv/bin/python -m pytest tests/live -n0
 | Check | Run it when a change touches |
 |---|---|
 | `test_live_wt_publish.py`: an unsigned push is rejected; an App token publishes Verified commits (executable, nested file, symlink, deletion, a two-parent merge, the same tree, `Co-authored-by`); a user token publishes unverified with a warning; no token exits 3 with `no_token` and moves nothing | `publish.py`, `rk wt publish`, the `GitHub` tree or commit calls, or the signed-commit rulesets |
+
+### Last run
+
+2026-12-18, on `GreenMachine582/rk-scratch`, with rk 0.7.0 from the live-suite hardening branch (after #124's
+deletion-mode fix). All four tests in `test_live_wt_publish.py` passed:
+
+- An unsigned push was rejected.
+- An App token scoped to the repo (`contents: write`, `pull_requests: read`) published 3 commits, all Verified.
+- A user token published 3 commits, unverified, with the warning and exit 0.
+- With no token, publish exited 3.
+
+This closes the live check of `rk wt publish` for 0.8.
 
 ## 🔴 Live checks in the pilot
 
