@@ -16,6 +16,7 @@ from repo_kit.credentials import EMPTY_FILE, SopsError
 from repo_kit.github import (
     BaseStatus,
     CreatedCommit,
+    GitHubError,
     PullRequest,
     TreeEntry,
     UpdateResult,
@@ -340,7 +341,25 @@ class FakeGitHub:
         self.blobs.append(sha)
         return sha
 
+    # What GitHub accepts in a tree entry, and the type each mode goes with.
+    TREE_TYPES = {
+        "100644": "blob",
+        "100755": "blob",
+        "120000": "blob",
+        "160000": "commit",
+        "040000": "tree",
+    }
+
     def create_tree(self, base_tree: str | None, entries: list[TreeEntry]) -> str:
+        for e in entries:  # GitHub checks this even for a deletion (`sha` None)
+            if e.mode not in self.TREE_TYPES:
+                raise GitHubError(
+                    f"POST git/trees failed: Must supply a valid tree.mode ({e.path})"
+                )
+            if e.type != self.TREE_TYPES[e.mode]:
+                raise GitHubError(
+                    f"POST git/trees failed: tree.type must be {self.TREE_TYPES[e.mode]}"
+                )
         with tempfile.TemporaryDirectory() as tmp:
             env = {"GIT_INDEX_FILE": str(Path(tmp) / "index")}
             if base_tree:
