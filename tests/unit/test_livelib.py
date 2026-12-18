@@ -282,3 +282,126 @@ def test_leftover_branches_covers_both_prefixes(monkeypatch):
         "test/livecheck-app-1",
         "livecheck/app-1",
     ]
+
+
+# --- what keeps secrets out ---------------------------------------------------------------------
+
+
+def test_the_suite_stays_shut_for_an_agent_or_an_unattended_run():
+    from livelib import agent_refusal, live_on
+
+    assert agent_refusal({}) is None and live_on({"RK_LIVE": "1"})
+    for var in ("CLAUDECODE", "RK_UNATTENDED"):
+        env = {"RK_LIVE": "1", var: "1"}
+        assert not live_on(env)
+        assert var in (agent_refusal(env) or "") and "owner-run" in (agent_refusal(env) or "")
+
+
+def test_only_a_scratch_repo_is_a_live_target():
+    from livelib import DEFAULT_REPO, live_repo
+
+    assert live_repo({}) == DEFAULT_REPO == "GreenMachine582/rk-scratch"
+    assert live_repo({"RK_LIVE_REPO": "o/my-scratch"}) == "o/my-scratch"
+    for repo in (
+        "GreenMachine582/repo-kit",
+        "o/scratch-thing",
+        "o/",
+        "noslash-scratch",
+        "o/a/b-scratch",
+    ):
+        with pytest.raises(LiveError, match="-scratch repo"):
+            live_repo({"RK_LIVE_REPO": repo})
+
+
+def test_the_installation_token_is_scoped_to_the_scratch_repo():
+    from livelib import token_request
+
+    assert token_request("o/rk-scratch") == {
+        "repositories": ["rk-scratch"],
+        "permissions": {"contents": "write", "pull_requests": "read"},
+    }
+
+
+def test_installation_token_asks_for_the_scoped_token(monkeypatch):
+    import livelib
+
+    posted = []
+
+    def api(method, path, token, body=None, **kw):
+        if method == "GET":
+            return 200, {"id": 7}
+        posted.append((path, body))
+        return 201, {"token": "ghs_scoped"}
+
+    monkeypatch.setattr(livelib, "make_app_jwt", lambda client_id, key: Secret("jwt"))
+    monkeypatch.setattr(livelib, "api", api)
+    token = livelib.installation_token("Iv1.x", Secret("k"), "o/rk-scratch")
+    assert token.reveal() == "ghs_scoped"  # noqa: S105
+    assert posted == [("/app/installations/7/access_tokens", livelib.token_request("o/rk-scratch"))]
+
+
+def test_a_failure_report_is_scrubbed_of_every_registered_secret():
+    from livelib import known_secrets, redact_report, register_secret
+
+    Secret("short")  # too short to be a real token: not registered, so words stay whole
+    assert "short" not in known_secrets()
+    Secret("ghs_registered_token")
+    register_secret("-----BEGIN KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n-----END KEY-----\n")
+
+    class Report:
+        longrepr = (
+            "env={'GH_TOKEN': 'ghs_registered_token'} key_pem='...MIIEvQIBADANBgkqhkiG9w0BAQEFAASC'"
+        )
+        sections = [("Captured stdout call", "token ghs_registered_token")]
+
+    report = Report()
+    redact_report(report, known_secrets())
+    assert "ghs_registered_token" not in report.longrepr and "MIIEvQ" not in report.longrepr
+    assert report.sections == [("Captured stdout call", "token <redacted>")]
+
+    skipped = Report()
+    skipped.longrepr = ("f.py", 1, "Skipped: ghs_registered_token")
+    skipped.sections = []
+    redact_report(skipped, known_secrets())
+    assert skipped.longrepr == ("f.py", 1, "Skipped: <redacted>")
+
+
+def test_a_network_error_becomes_a_redacted_live_error(monkeypatch):
+    import urllib.error
+    import urllib.request
+
+    import livelib
+
+    def urlopen(req, timeout):
+        raise urllib.error.URLError(f"reset while sending {req.get_header('Authorization')}")
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    with pytest.raises(LiveError) as caught:
+        livelib.api("GET", "/x", Secret("ghs_net_token"))
+    assert "ghs_net_token" not in str(caught.value) and "URLError" in str(caught.value)
+    assert caught.value.__suppress_context__
+
+
+def test_a_bad_key_fails_without_showing_it():
+    pytest.importorskip("jwt")
+    from livelib import make_app_jwt
+
+    body = "Tm90QVJlYWxLZXlBdEFsbE5vdEFSZWFsS2V5"
+    bad = f"-----BEGIN PRIVATE KEY-----\n{body}\n-----END PRIVATE KEY-----\n"
+    with pytest.raises(LiveError, match="could not sign a JWT") as caught:
+        make_app_jwt("Iv1.x", bad)
+    assert body[:8] not in str(caught.value) and caught.value.__suppress_context__
+
+
+def test_an_rk_that_wont_start_fails_without_its_environment(tmp_path):
+    from livelib import run_rk
+
+    with pytest.raises(LiveError, match="could not run") as caught:
+        run_rk(
+            ["--version"],
+            tmp_path,
+            Secret("ghs_env_token"),
+            tmp_path / "c.toml",
+            str(tmp_path / "no-rk"),
+        )
+    assert "ghs_env_token" not in str(caught.value) and caught.value.__suppress_context__

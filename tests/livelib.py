@@ -2,7 +2,8 @@
 
 Nothing here talks to GitHub unless a live test calls it, so the unit tests can import the pure
 parts. Secrets stay inside `Secret` (its repr and str say nothing), reach `rk` and `gh` only through
-the environment of one subprocess, and never appear in argv or in an error message.
+the environment of one subprocess, and never appear in argv or in an error message. Every secret
+value is also kept in a registry, so conftest can scrub any failure report that still holds one.
 """
 
 from __future__ import annotations
@@ -37,6 +38,27 @@ class LiveError(AssertionError):
     """A live setup or API step failed. The message never holds a secret."""
 
 
+# Every secret value this process has held: a failure report is scrubbed of each (see conftest).
+_KNOWN: set[str] = set()
+# A PEM is also registered line by line, so a cut-off repr of it still has nothing to show. Real
+# tokens and keys are longer than this; a shorter value would scrub ordinary words.
+_MIN_PART = 16
+
+
+def register_secret(value: str) -> None:
+    if len(value) < _MIN_PART:
+        return
+    _KNOWN.add(value)
+    for line in value.splitlines():
+        if len(line.strip()) >= _MIN_PART and not line.startswith("-----"):
+            _KNOWN.add(line.strip())
+
+
+def known_secrets() -> list[str]:
+    """The registered values, longest first, so a whole key goes before one of its lines."""
+    return sorted(_KNOWN, key=len, reverse=True)
+
+
 class Secret:
     """A token or key that prints as nothing, so a failure's output can't show it."""
 
@@ -44,6 +66,7 @@ class Secret:
 
     def __init__(self, value: str) -> None:
         self._value = value
+        register_secret(value)
 
     def reveal(self) -> str:
         return self._value
@@ -65,6 +88,19 @@ def redact(text: str, secrets: Iterable[Secret | str]) -> str:
     return text
 
 
+def redact_report(report: Any, secrets: Iterable[str]) -> None:
+    """Scrub a pytest report in place: its failure text and its captured output."""
+    secrets = list(secrets)
+    longrepr = report.longrepr
+    if isinstance(longrepr, tuple):  # a skip: (path, line, reason)
+        report.longrepr = (*longrepr[:2], redact(str(longrepr[2]), secrets))
+    elif longrepr is not None:
+        text = str(longrepr)
+        if redact(text, secrets) != text:
+            report.longrepr = redact(text, secrets)
+    report.sections = [(title, redact(body, secrets)) for title, body in report.sections]
+
+
 # --- the App's identity -------------------------------------------------------------------------
 
 
@@ -77,19 +113,59 @@ def app_jwt_claims(client_id: str, now: int | None = None) -> dict[str, Any]:
 def make_app_jwt(client_id: str, key_pem: str, now: int | None = None) -> Secret:
     import jwt  # the `live` extra: pyjwt[crypto]
 
-    return Secret(jwt.encode(app_jwt_claims(client_id, now), key_pem, algorithm="RS256"))
+    register_secret(key_pem)
+    try:
+        encoded = jwt.encode(app_jwt_claims(client_id, now), key_pem, algorithm="RS256")
+    except Exception:  # its traceback would hold the key, so it goes no further
+        raise LiveError(
+            f"the App key for {client_id} could not sign a JWT: check it with `rk secrets show`"
+        ) from None
+    return Secret(encoded)
 
 
 # --- the opt-in, and the App from the rk secrets store -----------------------------------------
 
 OPT_IN = "RK_LIVE"
 APP_VAR = "RK_LIVE_APP"
+REPO_VAR = "RK_LIVE_REPO"
 SKIP_REASON = f"live suite: set {OPT_IN}=1"
+# Set by Claude Code in its shells, and by rk's unattended mode: then the suite stays shut.
+AGENT_VARS = ("CLAUDECODE", "RK_UNATTENDED")
+SCRATCH_SUFFIX = "-scratch"
 
 
 def live_enabled(env: Mapping[str, str]) -> bool:
     """The suite runs only with RK_LIVE=1: a bare `pytest tests/live` decrypts nothing."""
     return env.get(OPT_IN) == "1"
+
+
+def agent_refusal(env: Mapping[str, str]) -> str | None:
+    """Why this looks like an agent or unattended run, or None. A guard rail, not a lock: the
+    real boundary is that only this machine's owner holds the age key."""
+    found = [name for name in AGENT_VARS if env.get(name)]
+    if not found:
+        return None
+    return (
+        f"live suite: {' and '.join(found)} {'is' if len(found) == 1 else 'are'} set, and the "
+        "suite is owner-run: "
+        "run it in your own terminal"
+    )
+
+
+def live_on(env: Mapping[str, str]) -> bool:
+    return live_enabled(env) and agent_refusal(env) is None
+
+
+def live_repo(env: Mapping[str, str]) -> str:
+    """RK_LIVE_REPO, or rk-scratch. Only a `*-scratch` repo: the suite adds a ruleset that requires
+    signatures on every branch, and deletes branches."""
+    repo = env.get(REPO_VAR) or DEFAULT_REPO
+    owner, _, name = repo.partition("/")
+    if not owner or not name or "/" in name or not name.endswith(SCRATCH_SUFFIX):
+        raise LiveError(
+            f"{REPO_VAR}={repo!r}: the live suite runs only on an owner/<name>{SCRATCH_SUFFIX} repo"
+        )
+    return repo
 
 
 def live_app(env: Mapping[str, str]) -> credentials.App:
@@ -128,7 +204,7 @@ def load_app_key(
     except RkError as exc:
         raise LiveError(str(exc)) from None
     entry = found[app.key]
-    return AppKey(entry.client_id, Secret(entry.private_key))
+    return AppKey(entry.client_id, Secret(entry.private_key))  # Secret registers the key
 
 
 def find_rk() -> str | None:
@@ -181,6 +257,11 @@ def api(
     except urllib.error.HTTPError as exc:
         raw = exc.read()
         status = exc.code
+    except OSError as exc:  # URLError, a reset, a timeout: http.client's frames hold the header
+        reason = getattr(exc, "reason", None) or exc
+        raise LiveError(
+            redact(f"{method} {path} failed: {type(exc).__name__}: {reason}", [token])
+        ) from None
     payload = json.loads(raw) if raw else None
     if not 200 <= status < 300 and status not in ok_status:
         message = payload.get("message", "") if isinstance(payload, dict) else ""
@@ -224,12 +305,23 @@ def user_token() -> Secret:
     return Secret(proc.stdout.strip())
 
 
+# What the suite and `rk wt publish` need: the Git Data and Contents APIs, and the PR lookup.
+# Metadata read comes with every token.
+TOKEN_PERMISSIONS = {"contents": "write", "pull_requests": "read"}
+
+
+def token_request(repo: str) -> dict[str, Any]:
+    """An installation token for the scratch repo alone, not every repo the App is on."""
+    return {"repositories": [repo.split("/", 1)[1]], "permissions": dict(TOKEN_PERMISSIONS)}
+
+
 def installation_token(client_id: str, key: Secret, repo: str) -> Secret:
     app = make_app_jwt(client_id, key.reveal())
     status, found = api("GET", f"/repos/{repo}/installation", app, ok_status=(404,))
     if status == 404:
         raise LiveError(f"install gth-release-bot on {repo}")
-    _, made = api("POST", f"/app/installations/{found['id']}/access_tokens", app, {})
+    path = f"/app/installations/{found['id']}/access_tokens"
+    _, made = api("POST", path, app, token_request(repo))
     return Secret(made["token"])
 
 
@@ -427,15 +519,18 @@ class RkRun:
 def run_rk(
     args: list[str], cwd: Path, token: Secret | None, config_file: Path, rk: str = "rk"
 ) -> RkRun:
-    proc = subprocess.run(
-        [rk, *args],
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        env=rk_env(token, config_file),
-    )
+    try:
+        proc = subprocess.run(
+            [rk, *args],
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=rk_env(token, config_file),
+        )
+    except OSError as exc:  # subprocess's frames hold the env, GH_TOKEN included
+        raise LiveError(f"could not run {rk}: {type(exc).__name__}: {exc.strerror}") from None
     doc = None
     if "--json" in args:
         try:
