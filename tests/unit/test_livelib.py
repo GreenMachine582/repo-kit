@@ -174,3 +174,58 @@ def test_the_rk_beside_python_is_preferred(tmp_path, monkeypatch):
     (tmp_path / name).write_text("", encoding="utf-8")
     monkeypatch.setattr(sys, "executable", str(fake))
     assert find_rk() == str(tmp_path / name)
+
+
+class _Proc:
+    def __init__(self, code=0, out="", err=""):
+        self.returncode, self.stdout, self.stderr = code, out, err
+
+
+def _fake_github(monkeypatch, *, empty):
+    """ensure_repo with gh and the REST API faked: returns the calls made."""
+    import livelib
+
+    calls: list[tuple[str, str]] = []
+
+    def gh_user(args, body=None):
+        if args[:2] == ["api", "-X"] and "/commits" in args[3]:
+            if empty:
+                return _Proc(1, "", "gh: Git Repository is empty. (HTTP 409)")
+            return _Proc(0, "[]")
+        return _Proc(0)
+
+    def gh_user_api(method, path, body=None, *, missing_ok=False):
+        calls.append((method, path))
+        if path.endswith("/git/ref/heads/dev"):
+            return None
+        if "/git/ref/heads/" in path:
+            return {"object": {"sha": "abc"}}
+        if path.endswith("/rulesets"):
+            return [] if method == "GET" else None
+        if path.endswith("/repos/o/r"):
+            return {"default_branch": "main"}
+        return None
+
+    def api(method, path, token, body=None, **kw):
+        calls.append((method, path))
+        return 201, {}
+
+    monkeypatch.setattr(livelib, "gh_user", gh_user)
+    monkeypatch.setattr(livelib, "gh_user_api", gh_user_api)
+    monkeypatch.setattr(livelib, "api", api)
+    return livelib.ensure_repo("o/r", Secret("tok")), calls
+
+
+def test_an_empty_scratch_repo_is_seeded_before_dev_is_made(monkeypatch):
+    made, calls = _fake_github(monkeypatch, empty=True)
+    assert made[0] == "seeded the empty repo with a README"
+    assert calls.index(("PUT", "/repos/o/r/contents/README.md")) < calls.index(
+        ("POST", "/repos/o/r/git/refs")
+    )
+    assert "created dev" in made
+
+
+def test_a_repo_with_commits_is_not_seeded(monkeypatch):
+    made, calls = _fake_github(monkeypatch, empty=False)
+    assert not any(method == "PUT" for method, _ in calls)
+    assert "seeded the empty repo with a README" not in made

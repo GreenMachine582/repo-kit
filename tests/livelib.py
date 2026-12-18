@@ -236,15 +236,39 @@ def installation_token(client_id: str, key: Secret, repo: str) -> Secret:
 # --- the scratch repo ---------------------------------------------------------------------------
 
 
-def ensure_repo(repo: str) -> list[str]:
-    """Make `repo` private with a `dev` branch and the signed-commits ruleset, if they are missing.
-    Returns what it made."""
+SEED_README = b"# rk-scratch\n\nScratch repo for repo-kit's live suite.\n"
+
+
+def repo_is_empty(repo: str) -> bool:
+    """Whether `repo` has no commits: GitHub answers 409 "Git Repository is empty"."""
+    proc = gh_user(["api", "-X", "GET", f"/repos/{repo}/commits?per_page=1"])
+    if proc.returncode == 0:
+        return False
+    text = (proc.stderr + proc.stdout).lower()
+    return "http 409" in text and "empty" in text
+
+
+def ensure_repo(repo: str, token: Secret) -> list[str]:
+    """Make `repo` private with a first commit, a `dev` branch and the signed-commits ruleset, if
+    they are missing. `token` is the App's: it signs the first commit. Returns what it made."""
     made: list[str] = []
     if gh_user_api("GET", f"/repos/{repo}", missing_ok=True) is None:
         proc = gh_user(["repo", "create", repo, "--private", "--add-readme"])
         if proc.returncode != 0:
             raise LiveError(f"gh repo create {repo} failed: {proc.stderr.strip()[:300]}")
         made.append(f"created {repo}")
+    if repo_is_empty(repo):
+        # A README through the Contents API as the App: signed, and it creates the default branch.
+        api(
+            "PUT",
+            f"/repos/{repo}/contents/README.md",
+            token,
+            {
+                "message": "test: seed the scratch repo",
+                "content": base64.b64encode(SEED_README).decode(),
+            },
+        )
+        made.append("seeded the empty repo with a README")
     info = gh_user_api("GET", f"/repos/{repo}")
     if gh_user_api("GET", f"/repos/{repo}/git/ref/heads/dev", missing_ok=True) is None:
         base = gh_user_api("GET", f"/repos/{repo}/git/ref/heads/{info['default_branch']}")

@@ -68,7 +68,7 @@ key, through rk's own loader, and nothing is written to disk. The key is never p
 2. `sops` is on `PATH`.
 3. `gh auth login`, then `gh auth setup-git` (git needs it to push over https).
 4. Install gth-release-bot on `GreenMachine582/rk-scratch`. The suite creates that private repo if it is missing, with
-   your own `gh` login, then adds a `dev` branch and the `rk-live-signed` ruleset. If the App isn't installed, the run
+   your own `gh` login, seeds it with a signed README if it has no commits, then adds a `dev` branch and the `rk-live-signed` ruleset. If the App isn't installed, the run
    fails with "install gth-release-bot on <repo>". Setup is idempotent, and it updates a ruleset an older run made.
 
 The ruleset requires signatures on every branch except `livecheck/user-*`. That one branch shows that publishing with
