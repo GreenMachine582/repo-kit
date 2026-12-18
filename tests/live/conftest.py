@@ -1,14 +1,14 @@
 """Live-fire fixtures: real GitHub, run only by the repo owner (docs/testing.md#live-suite).
 
-Everything skips unless RK_LIVE_APP_CLIENT_ID and RK_LIVE_APP_KEY are set. The key is read in this
-process and never printed; tokens live in `Secret` objects that print as nothing, and reach `rk`
-only through one subprocess's GH_TOKEN. Agents and CI never run this.
+Everything skips unless RK_LIVE=1, so a bare `pytest tests/live` decrypts nothing. The App comes
+from the rk secrets store, decrypted in memory by sops and never printed; tokens live in `Secret`
+objects that print as nothing, and reach `rk` only through one subprocess's GH_TOKEN. Agents and CI
+never run this.
 """
 
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 import time
 from collections.abc import Iterator
@@ -18,6 +18,8 @@ from pathlib import Path
 import pytest
 from livelib import (
     DEFAULT_REPO,
+    SKIP_REASON,
+    LiveError,
     Results,
     RkRun,
     Secret,
@@ -25,43 +27,33 @@ from livelib import (
     configure_clone,
     delete_branch,
     ensure_repo,
+    find_rk,
     gh_user,
     git,
     installation_token,
-    read_key,
+    live_app,
+    live_enabled,
+    load_app_key,
+    rk_description,
     run_rk,
 )
 
-REQUIRED = ("RK_LIVE_APP_CLIENT_ID", "RK_LIVE_APP_KEY")
 _results: Results | None = None
 
 
-def _missing() -> list[str]:
-    return [name for name in REQUIRED if not os.environ.get(name)]
-
-
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    missing = _missing()
-    if not missing:
+    if live_enabled(os.environ):
         return
-    skip = pytest.mark.skip(reason=f"live suite: set {', '.join(missing)}")
+    skip = pytest.mark.skip(reason=SKIP_REASON)
     for item in items:
         if "tests/live" in item.nodeid.replace("\\", "/"):
             item.add_marker(skip)
 
 
-def _rk_version() -> str:
-    rk = shutil.which("rk")
-    if not rk:
-        return "rk not found on PATH"
-    proc = subprocess.run([rk, "--version"], capture_output=True, text=True)
-    return proc.stdout.strip() or "unknown"
-
-
 def _get_results() -> Results | None:
     global _results
-    if _results is None and not _missing():
-        _results = Results(os.environ.get("RK_LIVE_REPO", DEFAULT_REPO), _rk_version())
+    if _results is None and live_enabled(os.environ):
+        _results = Results(os.environ.get("RK_LIVE_REPO", DEFAULT_REPO), rk_description(find_rk()))
     return _results
 
 
@@ -117,9 +109,14 @@ class Live:
 @pytest.fixture(scope="session")
 def live(tmp_path_factory: pytest.TempPathFactory, results: Results) -> Iterator[Live]:
     repo = results.repo
-    key = read_key(os.environ["RK_LIVE_APP_KEY"])
-    token = installation_token(os.environ["RK_LIVE_APP_CLIENT_ID"], key, repo)
-    del key
+    # Load the App first: nothing has set REPO_KIT_CONFIG, and the temp user config below goes
+    # only into the environment of the `rk` subprocesses.
+    try:
+        app = load_app_key(live_app(os.environ))
+        token = installation_token(app.client_id, app.key, repo)
+    except LiveError as exc:
+        pytest.fail(str(exc), pytrace=False)
+    del app
     ensure_repo(repo)
 
     root = tmp_path_factory.mktemp("rk-live")
@@ -133,10 +130,9 @@ def live(tmp_path_factory: pytest.TempPathFactory, results: Results) -> Iterator
     configure_clone(clone)
     git(clone, "fetch", "-q", "origin")
 
-    rk = shutil.which("rk")
-    assert rk, "rk is not on PATH: run from the venv that has repo-kit installed"
+    rk = find_rk()
+    assert rk, "rk not found: run from the venv that has repo-kit installed"
     session = Live(repo, token, clone, config_file, worktrees, rk, results, [])
-    results.notes["rk"] = results.rk_version
     yield session
 
     for path in sorted(worktrees.glob("*/*")):

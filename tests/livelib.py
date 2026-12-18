@@ -10,7 +10,9 @@ from __future__ import annotations
 import base64
 import json
 import os
+import shutil
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -19,6 +21,10 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+from repo_kit import credentials
+from repo_kit.config import UserConfig, load_user_config, user_config_path
+from repo_kit.errors import RkError
 
 API = "https://api.github.com"
 RULESET_NAME = "rk-live-signed"
@@ -74,9 +80,72 @@ def make_app_jwt(client_id: str, key_pem: str, now: int | None = None) -> Secret
     return Secret(jwt.encode(app_jwt_claims(client_id, now), key_pem, algorithm="RS256"))
 
 
-def read_key(path: str) -> str:
-    """The PEM at `path`, read in-process. Never printed."""
-    return Path(path).read_text(encoding="utf-8")
+# --- the opt-in, and the App from the rk secrets store -----------------------------------------
+
+OPT_IN = "RK_LIVE"
+APP_VAR = "RK_LIVE_APP"
+SKIP_REASON = f"live suite: set {OPT_IN}=1"
+
+
+def live_enabled(env: Mapping[str, str]) -> bool:
+    """The suite runs only with RK_LIVE=1: a bare `pytest tests/live` decrypts nothing."""
+    return env.get(OPT_IN) == "1"
+
+
+def live_app(env: Mapping[str, str]) -> credentials.App:
+    """gth-release-bot, or the App named by RK_LIVE_APP (`pr-bot` or `release-bot`)."""
+    try:
+        return credentials.app_by_arg(env.get(APP_VAR) or credentials.RELEASE_BOT.arg)
+    except RkError as exc:
+        raise LiveError(str(exc)) from None
+
+
+@dataclass
+class AppKey:
+    """An App's client id and private key. The key prints as nothing."""
+
+    client_id: str
+    key: Secret
+
+    def __repr__(self) -> str:
+        return f"AppKey(client_id={self.client_id!r}, key={self.key!r})"
+
+
+def load_app_key(
+    app: credentials.App,
+    sops: credentials.Sops | None = None,
+    source: Path | None = None,
+    user_config: UserConfig | None = None,
+) -> AppKey:
+    """The App from the rk secrets store, decrypted in memory by sops with this machine's age key
+    (rk's own loader, nothing written). A failure carries rk's message, which names the fix."""
+    source = source or user_config_path()
+    try:
+        config = user_config if user_config is not None else load_user_config(source)
+        found = credentials.load_credentials(
+            config, source, sops or credentials.SopsCli(), apps=(app,)
+        )
+    except RkError as exc:
+        raise LiveError(str(exc)) from None
+    entry = found[app.key]
+    return AppKey(entry.client_id, Secret(entry.private_key))
+
+
+def find_rk() -> str | None:
+    """The `rk` next to the running Python (the venv's own), else the first on PATH."""
+    name = "rk.exe" if sys.platform == "win32" else "rk"
+    beside = Path(sys.executable).parent / name
+    if beside.is_file():
+        return str(beside)
+    return shutil.which("rk")
+
+
+def rk_description(rk: str | None) -> str:
+    """`rk <version> (<path>)`, for the results file."""
+    if not rk:
+        return "rk not found"
+    proc = subprocess.run([rk, "--version"], capture_output=True, text=True)
+    return f"{proc.stdout.strip() or 'unknown'} ({rk})"
 
 
 # --- GitHub's REST API --------------------------------------------------------------------------
@@ -155,8 +224,8 @@ def user_token() -> Secret:
     return Secret(proc.stdout.strip())
 
 
-def installation_token(client_id: str, key_pem: str, repo: str) -> Secret:
-    app = make_app_jwt(client_id, key_pem)
+def installation_token(client_id: str, key: Secret, repo: str) -> Secret:
+    app = make_app_jwt(client_id, key.reveal())
     status, found = api("GET", f"/repos/{repo}/installation", app, ok_status=(404,))
     if status == 404:
         raise LiveError(f"install gth-release-bot on {repo}")

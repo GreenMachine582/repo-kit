@@ -233,6 +233,7 @@ title = "A live-fire suite in tests/live, run by the owner against real GitHub"
 type = "test"
 phase = "v0-7"
 owner = "lead"
+status = "done"
 priority = 1
 size = "m"
 summary = """
@@ -270,6 +271,7 @@ title = "`rk tasks check --merged`: tasks whose PR merged but aren't marked done
 type = "feat"
 phase = "v0-7"
 owner = "lead"
+status = "done"
 priority = 3
 size = "s"
 summary = """
@@ -280,6 +282,46 @@ acceptance = [
   "For each task not done or dropped, finds a merged PR into the base whose head branch matches the task (the branch wt start --task makes)",
   "Prints them with PR numbers; --json on the rk/1 envelope; writes nothing",
   "`wt start --task` names such a merged dependency in its refusal, and the command to check it",
+]
+
+[[tasks]]
+id = "wt-done-head-in-base"
+title = "rk wt done finishes a branch whose head is in its base, even with a PR"
+type = "fix"
+phase = "future"
+owner = "lead"
+priority = 3
+size = "s"
+summary = """
+feat/upgrade-installs-engine (#111) was refused: its head (8d4bbbb) reached dev through a later PR, but because a
+PR exists and doesn't contain that head, `_nothing_beyond_base` is never consulted, so the override was needed.
+"""
+acceptance = [
+  "A branch whose head is an ancestor of its base is finished without --allow-unmerged, whether or not a PR exists",
+  "An open PR with commits not in the base is still refused",
+  "Unpushed and uncommitted-change refusals are unchanged",
+  "A scenario test covers a branch whose PR is stale but whose head merged through another PR",
+]
+
+[[tasks]]
+id = "rk-commit"
+title = "rk commit: commit a message given as data, checked by the commit rule"
+type = "feat"
+phase = "v0-7"
+owner = "lead"
+priority = 3
+size = "s"
+summary = """
+Moved from mission-control's commit tool (#36). A message passed through a shell gets mangled (heredocs, `$(...)`,
+Windows turning `\\n` into newlines); this takes it as data. MC's tool and the plugin's skills call it.
+"""
+acceptance = [
+  "`rk commit (--message-file F | --message -) [--path P ...] [--json]`: stages each path as a literal pathspec, then commits with git commit -F",
+  "The message is checked in-process with the rule in checks.py, before anything is staged",
+  "Nothing staged: refused with error code nothing_staged and the changed files listed; a bad message: commit_msg_invalid with the reasons",
+  "Never pushes and never rebases; on --json the rk/1 envelope carries the new commit's sha and subject",
+  "Scenario tests cover a message with $(...), backticks, quotes, %PATH% and CRLF/LF stored byte for byte; runs on Windows",
+  "The open-pr skill and docs/api.md use it",
 ]
 
 # --- 1.0 -------------------------------------------------------------------------------------
