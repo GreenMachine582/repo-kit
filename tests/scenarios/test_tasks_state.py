@@ -179,6 +179,29 @@ def test_shipped_task_warns_to_mark_it_done(repo, github, capfd):
     assert doc["result"]["tasks"] == 9
 
 
+def test_check_merged_lists_only_open_tasks_with_a_merged_pr_and_writes_nothing(
+    repo, github, capfd
+):
+    github.add_pr("feat/delta", merged=True)
+    github.add_pr("feat/charlie")  # open: not merged
+    before = git(repo, "status", "--porcelain")
+    code, out, _ = rk(repo, capfd, "check", "--merged", "--json")
+    doc = document(out, "tasks-check.json")
+    assert code == 0 and doc["errors"] == [] and doc["changed"] == []
+    assert doc["result"]["merged"] == [{"id": "delta", "pr": 1, "branch": "feat/delta"}]
+    assert git(repo, "status", "--porcelain") == before
+    code, out, _ = rk(repo, capfd, "check", "--merged")
+    assert code == 0 and "delta  PR #1  feat/delta" in out
+
+
+def test_check_merged_offline_is_a_note_not_an_error(repo, github, capfd):
+    github.add_pr("feat/delta", merged=True)
+    code, out, err = rk(repo, capfd, "check", "--merged", "--json", "--offline")
+    doc = document(out, "tasks-check.json")
+    assert code == 0 and doc["result"]["merged"] == [] and doc["result"]["prs_known"] is False
+    assert doc["result"]["note"]
+
+
 def test_offline_shows_pr_states_as_unknown(repo, github, capfd):
     github.add_pr("feat/delta", merged=True)
     git(repo, "branch", "feat/alpha", "origin/dev")

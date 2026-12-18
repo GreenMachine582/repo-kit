@@ -90,7 +90,7 @@ def test_install_and_bootstrap_print_what_changed(monkeypatch, capsys, argv, run
 def test_upgrade_reaches_run_upgrade_and_prints_what_changed(monkeypatch, capsys, argv, version):
     seen = {}
 
-    def fake(_cwd, got, *, changed):
+    def fake(_cwd, got, *, changed, **_):
         seen["version"] = got
         changed.append("moved the pin")
 

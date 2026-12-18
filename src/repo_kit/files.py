@@ -720,6 +720,10 @@ def plan_sync(
     # Read from the repo, so not in template_variables: only the seeded release manifest uses it.
     variables["current_version"] = project_version(repo_root)
     old_files: dict[str, Any] = old_lock["files"]
+    if engine_behind_pin(repo_kit.__version__, old_lock.get("version", "")) or engine_behind_pin(
+        repo_kit.__version__, config.version
+    ):
+        require_known_layers(root, old_files)
     unmanaged = set(config.overrides.files)
     plan = SyncPlan()
     new_files: dict[str, Any] = {}
@@ -760,14 +764,52 @@ def plan_sync(
             new_files[path] = entry
 
     plan.lock = {"files": new_files, "version": config.version}
-    if isinstance(ref_sha, _Keep):  # carried as written, even if it names another release
+    # Only a generated caller names the commit: a repo whose callers are all `unmanaged` (repo-kit
+    # itself) has no use for one, so none is recorded (an existing record is carried as written).
+    callers = [f for f in plan.files if f.path in CALLERS]
+    uses_callers = not callers or any(f.action is not Action.SKIP for f in callers)
+    if isinstance(ref_sha, str) and ref_sha and uses_callers:
+        plan.lock |= {"ref_sha": ref_sha, "ref_sha_version": config.version}
+    elif isinstance(ref_sha, _Keep) or (ref_sha and not uses_callers):
         for key in ("ref_sha", "ref_sha_version"):
             if key in old_lock:
                 plan.lock[key] = old_lock[key]
-    elif ref_sha:
-        plan.lock |= {"ref_sha": ref_sha, "ref_sha_version": config.version}
     plan.lock_changed = lock_text(plan.lock) != lock_text(old_lock)
     return plan
+
+
+def _lock_layers(entry: dict[str, Any]) -> set[str]:
+    layers = {entry["layer"]} if isinstance(entry.get("layer"), str) else set()
+    blocks = entry.get("blocks")
+    if isinstance(blocks, dict):
+        layers |= {
+            b["layer"]
+            for b in blocks.values()
+            if isinstance(b, dict) and isinstance(b.get("layer"), str)
+        }
+    return layers
+
+
+def require_known_layers(root: Path, old_files: dict[str, Any]) -> None:
+    """Refuse a lock that names a template layer this rk doesn't have. Such an rk would plan those
+    files as removed templates and drop their entries, so refuse before anything is written.
+    Only called when this rk is older than the lock's or the repo's release: from the same or a
+    newer rk, an unknown layer means the release removed it, and the removal rules apply."""
+    unknown: dict[str, list[str]] = {}
+    for path, entry in old_files.items():
+        for layer in _lock_layers(entry):
+            if not (root / layer).is_dir():
+                unknown.setdefault(layer, []).append(path)
+    if unknown:
+        said = "; ".join(
+            f"`{layer}` ({', '.join(sorted(paths))})" for layer, paths in unknown.items()
+        )
+        raise SyncError(
+            f"{LOCK_NAME} records files from template layers this rk ({repo_kit.__version__}) "
+            f"doesn't have: {said}. An older rk would drop those entries, so nothing was "
+            "written. Install the rk release this repo is pinned to or a newer one "
+            f"({INSTALL_RK.format(version='<release>')}), or run `rk upgrade <release>`."
+        )
 
 
 def lacks_ref_pin(plan: SyncPlan, repo_root: Path, config: RepoConfig) -> bool:

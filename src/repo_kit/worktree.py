@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from repo_kit import git, lock, unattended
+from repo_kit import publish as publish_mod
 from repo_kit.checks import TYPES
 from repo_kit.config import (
     RepoConfig,
@@ -306,6 +307,22 @@ def _read_task(
     return task, result.file
 
 
+def _waiting_why(ctx: Context, task: tasks.Task, file: tasks.TaskFile) -> str:
+    """What a waiting task waits on, naming a dependency whose PR already merged: it's only the
+    task file that lags, and the lead marks it done."""
+    from repo_kit import tasks
+
+    shipped = tasks.shipped_dependencies(ctx.main, file, task, ctx.github)
+    parts = [
+        f"{d} (PR #{shipped[d]} is merged but the task is not marked done)" if d in shipped else d
+        for d in tasks.waiting_on(task, file)
+    ]
+    text = "it waits on " + ", ".join(parts)
+    if shipped:
+        text += ". Check with `rk tasks check --merged`; the lead marks them done"
+    return text
+
+
 def _require_ready(ctx: Context, task: tasks.Task, file: tasks.TaskFile) -> None:
     """Refuse with `task_not_ready` unless the task's derived state is `ready`."""
     from repo_kit import tasks
@@ -316,7 +333,7 @@ def _require_ready(ctx: Context, task: tasks.Task, file: tasks.TaskFile) -> None
     why = {
         "in_progress": f"someone already has it: a branch or PR for {task.branch} exists",
         "shipped": "its PR is merged: the lead marks it done in the task file",
-        "waiting": "it waits on " + ", ".join(tasks.waiting_on(task, file)),
+        "waiting": _waiting_why(ctx, task, file),
         "done": "it is done",
         "parked": "its phase is parked",
         "blocked": "it is blocked" + (f": {task.blocked_reason}" if task.blocked_reason else ""),
@@ -509,13 +526,14 @@ def _worktree_of(ctx: Context, branch: str) -> git.Worktree:
     return wt
 
 
-def _merge(ctx: Context, cwd: Path, branch: str, ref: str) -> None:
+def _merge(ctx: Context, cwd: Path, branch: str, ref: str, command: str = "wt sync") -> None:
     result = git.merge(cwd, ref)
     if result.conflicts:
         files = "\n".join(f"  {name}" for name in result.conflicts)
         raise RkError(
             f"merging {ref} into {branch} conflicted in:\n{files}\n"
-            "Resolve each file, commit the merge, then run `rk wt sync` again. Nothing was pushed.",
+            f"Resolve each file, commit the merge, then run `rk {command}` again. "
+            "Nothing was pushed.",
             code="merge_conflict",
         )
     if not result.up_to_date:
@@ -529,7 +547,32 @@ class SyncResult:
     pushed: bool
 
 
+@dataclass(frozen=True)
+class PublishResult:
+    branch: str
+    base: str
+    published: bool  # whether origin's branch was created or moved
+    commits: tuple[publish_mod.PublishedCommit, ...]
+
+
 def sync(ctx: Context, branch: str | None = None) -> SyncResult:
+    synced, _published = _sync(ctx, branch, publish=False)
+    return synced
+
+
+def publish(ctx: Context, branch: str | None = None) -> PublishResult:
+    """`wt sync`, publishing through the GitHub API instead of `git push` (see publish.py)."""
+    publish_mod.require_token()
+    synced, published = _sync(ctx, branch, publish=True)
+    if published is None:  # _sync always publishes when asked to
+        raise RkError("wt publish finished without publishing: this is a bug in rk")
+    return PublishResult(synced.branch, synced.base, published.moved_ref, published.commits)
+
+
+def _sync(
+    ctx: Context, branch: str | None, *, publish: bool
+) -> tuple[SyncResult, publish_mod.Published | None]:
+    command = "wt publish" if publish else "wt sync"
     branch = _resolve_branch(ctx, branch)
     wt = _worktree_of(ctx, branch)
     config = load_repo_config(wt.path)
@@ -542,7 +585,7 @@ def sync(ctx: Context, branch: str | None = None) -> SyncResult:
             code="dirty_worktree",
         )
 
-    with lock.repo_lock(wt.path, command="wt sync", say=ctx.say):
+    with lock.repo_lock(wt.path, command=command, say=ctx.say):
         git.fetch(wt.path)
         pr = ctx.github.pr_for_branch(branch)
         if (
@@ -562,7 +605,7 @@ def sync(ctx: Context, branch: str | None = None) -> SyncResult:
             else None
         )
         if remote_before:
-            _merge(ctx, wt.path, branch, f"origin/{branch}")
+            _merge(ctx, wt.path, branch, f"origin/{branch}", command)
 
         if pr and pr.state == "open":
             base, why = pr.base_ref, f"the base of PR #{pr.number}"
@@ -573,7 +616,7 @@ def sync(ctx: Context, branch: str | None = None) -> SyncResult:
         if not git.remote_branch_exists(wt.path, base):
             raise RkError(f"base branch {base} ({why}) not found on origin", code="base_missing")
         ctx.say(f"Merging origin/{base}: {why}")
-        _merge(ctx, wt.path, branch, f"origin/{base}")
+        _merge(ctx, wt.path, branch, f"origin/{base}", command)
 
     if config.worktree.check:
         try:
@@ -587,15 +630,26 @@ def sync(ctx: Context, branch: str | None = None) -> SyncResult:
             steps = ", ".join(f"`{step}`" for step in config.worktree.setup)
             raise RkError(
                 f"{exc}.\n{missing[0]} is missing, so this worktree was likely started without "
-                f"its setup. Run it in {wt.path}: {steps}, then `rk wt sync` again. "
+                f"its setup. Run it in {wt.path}: {steps}, then `rk {command}` again. "
                 "Nothing was pushed.",
                 code=exc.code,
             ) from None
 
-    with lock.repo_lock(wt.path, command="wt sync", say=ctx.say):
+    published: publish_mod.Published | None = None
+    with lock.repo_lock(wt.path, command=command, say=ctx.say):
         head = git.out(["rev-parse", "HEAD"], wt.path)
         pushed = head != remote_before
-        if pushed:
+        if publish:
+            published = publish_mod.publish_branch(
+                ctx.github,
+                wt.path,
+                branch,
+                remote_has_branch=remote_before is not None,
+                say=ctx.say,
+                changed=ctx.changed,
+            )
+            pushed = published.moved_ref
+        elif pushed:
             result = git.push(wt.path, branch)
             if not result.ok:
                 raise RkError(
@@ -610,7 +664,7 @@ def sync(ctx: Context, branch: str | None = None) -> SyncResult:
             ctx.github.remove_label(pr.number, label)
             ctx.changed.append(f"removed {label} from PR #{pr.number}")
     ctx.say(f"{branch} is in sync with origin/{base}")
-    return SyncResult(branch, base, pushed)
+    return SyncResult(branch, base, pushed), published
 
 
 # --- wt done -------------------------------------------------------------------------------
@@ -642,13 +696,20 @@ def _pr_finishes(cwd: Path, branch: str, pr: PullRequest) -> bool:
 
 
 def _nothing_beyond_base(cwd: Path, branch: str, config: RepoConfig) -> bool:
-    """Whether `branch` has no commits of its own: its head is already in origin's copy of the
-    base it was started from (or the profile's default). Such a branch needs no PR to be
-    finished, since removing it loses no commit."""
-    base = git.config_get(cwd, f"branch.{branch}.{BASE_CONFIG_KEY}") or config.default_base
-    return git.remote_branch_exists(cwd, base) and git.is_ancestor(
-        cwd, f"refs/heads/{branch}", f"refs/remotes/origin/{base}"
+    """Whether `branch` has no commits of its own: its head is already in origin's copy or the
+    local copy of the base it was started from (or the profile's default). Such a branch needs no
+    PR to be finished, since removing it loses no commit."""
+    return any(
+        git.ref_exists(cwd, ref) and git.is_ancestor(cwd, f"refs/heads/{branch}", ref)
+        for ref in _base_refs(cwd, branch, config)
     )
+
+
+def _base_refs(cwd: Path, branch: str, config: RepoConfig) -> list[str]:
+    """The refs of the base `branch` was started from (or the profile's default): origin's copy
+    and the local branch, which `wt start --from` may have used without ever pushing it."""
+    base = git.config_get(cwd, f"branch.{branch}.{BASE_CONFIG_KEY}") or config.default_base
+    return [f"refs/remotes/origin/{base}", f"refs/heads/{base}"]
 
 
 def _ignored_outside(ignored: Sequence[str], env_dirs: Sequence[str]) -> list[str]:
@@ -744,7 +805,9 @@ def done(
                     "unmerged", f"{what} (--allow-unmerged removes it anyway)", "--allow-unmerged"
                 )
             )
-        unpushed = git.unpushed_commits(ctx.main, branch)
+        # The base's own commits (a local base never pushed) aren't this branch's to lose.
+        bases = [r for r in _base_refs(ctx.main, branch, config) if git.ref_exists(ctx.main, r)]
+        unpushed = git.unpushed_commits(ctx.main, branch, also_not=bases)
         if unpushed and not delete_unpushed:
             problems.append(
                 Problem(

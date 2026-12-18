@@ -26,6 +26,9 @@ With no branch, it syncs the current worktree's branch. It:
 5. Runs the repo's `[worktree].check`, pushes **without force**, and clears the `needs-merge` label. A rejected push
    (the branch moved again) says to run `rk wt sync` again, so do.
 
+`rk wt publish` does the same, but publishes through the GitHub API instead of pushing, so commits made without a
+signing key land signed. It needs an App token in `GH_TOKEN`; Mission Control runs it, not the session.
+
 If the check fails and names a missing env dir (a worktree started with `--no-setup`), run the setup steps it prints,
 then sync again.
 

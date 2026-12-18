@@ -9,33 +9,6 @@ the block. Items are tagged **(you)** when only the repo owner can do them (admi
 unless pulled forward.
 
 <!-- >>> repo-kit: tasks -->
-## Phase 2, pilot on photo-ledger (`main` only → `dev-main`, pinned to 0.4.0)
-
-Steps are in [docs/adoption.md](docs/adoption.md#photo-ledger). On 2026-11-17 and 2026-11-18 these passed:
-- adoption, the branch model and worktrees;
-- PR updates and `wt done`;
-- the managed-files and title checks (pilot PRs photo-ledger#38–#46);
-- the first release, v0.9.1 (photo-ledger#47, #48): `pr-title` passed on the release PR, it was tagged by
-  gth-release-bot, and the back-merge reached `dev`, verified;
-- live checks 1, 4, 5 and 6;
-- the upgrade to 0.4.0: `rk upgrade` gave one clean PR (photo-ledger#49) that pinned the callers by commit, and
-  `rk github apply` brought back signed commits on `dev` and `main`.
-
-v0.9.0 had to be published by hand first
-([docs/adoption.md](docs/adoption.md#a-release-pr-merged-but-never-published)). The live checks are in
-[docs/testing.md](docs/testing.md#-live-checks-in-the-pilot).
-
-Done when every check below holds.
-
-- [ ] **(lead)** Live checks 2 and 3 at the next photo-ledger release
-
-## Phase 4: remaining repos
-
-Done when each has had one `bootstrap`.
-
-- [ ] **(you)** Bootstrap PyFinBot, with extra_files for src/pyfinbot/version.py
-- [ ] **(you)** Bootstrap any other repo still carrying its own copies
-
 ## 1.0: rk as the agent API, 0.6
 
 rk becomes the machine-driven git/GitHub layer that Mission Control (MC) runs agents on. Each release has a "done when"
@@ -45,44 +18,26 @@ line; the `rk/1` envelope, error codes, exit codes and `--json` on `wt *` and `f
 
 Done when `rk fleet doctor` is all OK from the MC container.
 
-- [ ] **(lead)** Phase 2 finished
 - [ ] **(you)** Run rk fleet doctor from the MC container: 0.6's exit test (blocked: the MC container doesn't exist yet)
 
 ## 1.0: rk as the agent API, 0.7
 
 Done when every command MC calls has `--json` on the envelope.
 
-- [ ] **(lead)** A wt publish spike through the Git Data API (blocked: waits for a scratch repo with gth-release-bot installed (you))
-- [ ] **(lead)** rk wt publish: re-create local commits through the Git Data API
-- [ ] **(you)** Release 0.7: --json, plugin skills, rk new, zizmor, coverage floor
-
-## Repo creation: `rk new` and adopt
-
-Moved from Mission Control (mission-control#18): creating and adopting repos belongs here, next to `rk bootstrap`, so
-MC's factory works through repos that come ready. The starters and their renderer are already here
-([docs/starters.md](docs/starters.md)).
-
-Done when `rk new` makes a bootstrapped repo from a starter, with a first `tasks.toml`.
-
-- [ ] **(lead)** rk new: a new GitHub repo from a starter, bootstrapped
+- [ ] **(you)** Release 0.8: wt publish, upgrade installs rk, REVIEW.md, wt done fix
+- [ ] **(lead)** rk commit: commit a message given as data, checked by the commit rule
 
 ## 1.0: rk as the agent API, 1.0
 
 Done when the API is frozen and MC's own repos are managed by rk.
 
-- [ ] **(lead)** Deprecation policy, and docs/api.md frozen
-- [ ] **(lead)** architecture.md section: Consumers: Mission Control
-- [ ] **(lead)** Coverage floor, and a no-shell-string test
-- [ ] **(lead)** zizmor suppressions carry a reason; no whole-audit disables
-- [ ] **(lead)** pr-checks installs zizmor with pinned hashes
-- [ ] **(lead)** Drop repo-kit's own zizmor job once pr-checks / zizmor is required
 - [ ] **(lead)** Phase 4 finished
-- [ ] **(you)** Bootstrap mission-control and claude-handoff, in [fleet.repos]
 
 ## 🔭 Future
 
 Registered, not planned. Each is picked up on its own, after Phase 4, unless pulled forward.
 
+- **(lead)** rk wt done finishes a branch whose head is in its base, even with a PR
 - **(lead)** use-local-gth extra: a managed scripts/use-local-gth.sh
 - **(lead)** More repo starters: web app, CLI, infra
 - **(lead)** Issue → task import (one-way)
@@ -96,6 +51,8 @@ Registered, not planned. Each is picked up on its own, after Phase 4, unless pul
 - **(lead)** zizmor also scans .github/actions
 - **(lead)** pip-audit in the Python starters' CI
 - **(lead)** More managed files as patterns repeat
+- **(lead)** Opt-in code-owner review in the rulesets, with a managed CODEOWNERS
+- **(lead)** Plugin PreToolUse hook backed by `rk hook pretool`: allow, ask or block
 <!-- <<< repo-kit: tasks -->
 
 ## Decided (2026-11-30)

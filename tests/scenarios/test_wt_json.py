@@ -147,6 +147,26 @@ def test_done_success(clone, make_ctx, cli_env, capfd):
     assert not path.exists()
 
 
+def test_publish_success_and_no_token(clone, make_ctx, cli_env, capfd, monkeypatch):
+    local = clone("local")
+    path = start(make_ctx(local), "feat/x", no_setup=True)
+    commit(path, "x.txt", message="feat: add x")
+
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+    code, out, _ = run(path, capfd, "wt", "publish", "--json")
+    doc = check_document(out, "wt-publish.json")
+    assert code == 3 and doc["errors"][0]["code"] == "no_token" and doc["changed"] == []
+
+    monkeypatch.setenv("GH_TOKEN", "fake-installation-token")
+    code, out, _ = run(path, capfd, "wt", "publish", "--json")
+    doc = check_document(out, "wt-publish.json")
+    assert code == 0
+    result = doc["result"]
+    assert (result["branch"], result["base"], result["published"]) == ("feat/x", "dev", True)
+    assert [c["verified"] for c in result["commits"]] == [True]
+    assert result["commits"][0]["published"] == git(path, "rev-parse", "HEAD")
+
+
 def test_done_without_worktree(clone, cli_env, capfd):
     code, out, _ = run(clone("local"), capfd, "wt", "done", "feat/none", "--json")
     doc = check_document(out, "wt-done.json")

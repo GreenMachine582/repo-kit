@@ -619,6 +619,26 @@ def shipped_warnings(snap: Snapshot) -> list[Warn]:
     ]
 
 
+def shipped_prs(snap: Snapshot) -> list[tuple[Task, PullRequest]]:
+    """The open tasks whose claim PR is merged, with that PR."""
+    found = []
+    for t in snap.file.tasks:
+        pr = snap.claims[t.id].pr if t.id in snap.claims else None
+        if snap.states.get(t.id) == "shipped" and pr is not None:
+            found.append((t, pr))
+    return found
+
+
+def shipped_dependencies(root: Path, file: TaskFile, task: Task, github: GitHub) -> dict[str, int]:
+    """Dependencies of `task` that still wait in the file but whose PR is merged: id -> PR number.
+    They don't make `task` ready: the lead marks them done."""
+    pending = {d for d in waiting_on(task, file) if file.by_id()[d].status == "open"}
+    if not pending:
+        return {}
+    snap = snapshot(root, file, github, only=pending)
+    return {t.id: pr.number for t, pr in shipped_prs(snap)}
+
+
 # --- staleness and the lifecycle, from git ---------------------------------------------------
 # Nothing here is stored in the task file: dates come from `git blame` of the file and from the
 # task branches, on every run (docs/tasks.md#staleness).
@@ -1253,12 +1273,32 @@ def _prs_fields(snap: Snapshot) -> dict[str, Any]:
     return {"prs_known": snap.prs_known, "note": snap.note}
 
 
-def check(cwd: Path, offline: bool = False) -> Outcome:
+def check_merged(loaded: Loaded, offline: bool) -> Outcome:
+    """`rk tasks check --merged`: the open tasks whose PR is merged. Reads only; writes nothing."""
+    snap, file = _snap(loaded, offline)
+    merged = [{"id": t.id, "pr": pr.number, "branch": pr.head_ref} for t, pr in shipped_prs(snap)]
+    result = {
+        **_base_result(loaded),
+        "tasks": len(file.tasks),
+        "phases": len(file.phases),
+        **_prs_fields(snap),
+        "merged": merged,
+    }
+    lines = [
+        f"{m['id']}  PR #{m['pr']}  {m['branch']}  (merged, still open in {loaded.config.file})"
+        for m in merged
+    ] or ["no open task has a merged PR"]
+    return Outcome(result, lines, notes=[snap.note] if snap.note else [])
+
+
+def check(cwd: Path, offline: bool = False, merged: bool = False) -> Outcome:
     loaded = load(cwd)
     if loaded.errors:
         return _failed(loaded)
     if not loaded.present:
         return _no_file(loaded, {"tasks": 0, "phases": 0})
+    if merged:
+        return check_merged(loaded, offline)
     snap, file = _snap(loaded, offline)
     derived = [*_derived_warnings(loaded, snap), *release_warnings(loaded, file)]
     warnings = _warnings(loaded, derived)
@@ -1418,8 +1458,8 @@ def run_pre_commit(cwd: Path, as_json: bool = False) -> int:
     return _guard("check pre-commit", as_json, lambda: staged_render(cwd))
 
 
-def run_check(cwd: Path, as_json: bool, offline: bool) -> int:
-    return _guard("tasks check", as_json, lambda: check(cwd, offline))
+def run_check(cwd: Path, as_json: bool, offline: bool, merged: bool = False) -> int:
+    return _guard("tasks check", as_json, lambda: check(cwd, offline, merged))
 
 
 def run_list(

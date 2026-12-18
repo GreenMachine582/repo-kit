@@ -44,16 +44,6 @@ title = "1.0: rk as the agent API, 0.7"
 order = 7
 done_when = "every command MC calls has `--json` on the envelope."
 
-[phases.repo-new]
-title = "Repo creation: `rk new` and adopt"
-order = 8
-summary = """
-Moved from Mission Control (mission-control#18): creating and adopting repos belongs here, next to `rk bootstrap`, so
-MC's factory works through repos that come ready. The starters and their renderer are already here
-([docs/starters.md](docs/starters.md)).
-"""
-done_when = "`rk new` makes a bootstrapped repo from a starter, with a first `tasks.toml`."
-
 [phases.v1-0]
 title = "1.0: rk as the agent API, 1.0"
 order = 10
@@ -74,8 +64,12 @@ type = "test"
 phase = "phase-2"
 owner = "lead"
 priority = 2
+status = "done"
 summary = """
-From real PRs, at the next photo-ledger release. See [docs/testing.md](docs/testing.md#-live-checks-in-the-pilot).
+Held on real GitHub at repo-kit's own v0.7.0 release (same release-please setup and reusable workflows as the pilot):
+gth-pr-bot pushed 9 `Merge branch 'dev' into ...` commits into PR branches, all passing `pr-checks / commits`, and the
+chains #100 -> #103 and #101 -> #105 merged; the 0.7.0 CHANGELOG has no merge lines and no duplicates.
+See [docs/testing.md](docs/testing.md#-live-checks-in-the-pilot).
 """
 acceptance = [
   "A merged PR that update-prs updated adds no changelog line for the bot's merge",
@@ -90,7 +84,11 @@ title = "Bootstrap PyFinBot, with extra_files for src/pyfinbot/version.py"
 type = "chore"
 phase = "phase-4"
 owner = "you"
-summary = "You run `rk bootstrap`, a lead session prepares the `[project].extra_files` entry."
+status = "done"
+summary = """
+Adopted on 0.7.0 (PyFinBot#142, cleanup #144); `rk github diff` matches and the old rulesets are deleted.
+`[project].name` is "pyfinbot", the release-please package name the repo already used.
+"""
 
 [[tasks]]
 id = "bootstrap-other-repos"
@@ -98,7 +96,11 @@ title = "Bootstrap any other repo still carrying its own copies"
 type = "chore"
 phase = "phase-4"
 owner = "you"
-summary = "You run `rk bootstrap`, a lead session checks the diff."
+status = "done"
+summary = """
+None left (checked 2026-12-05): greentechhub-core, -fastapi, -ui and photo-ledger are adopted, mission-control is
+on 0.5.0, and BottleBot and claude-handoff carry no workflow copies (claude-handoff is in bootstrap-mc-repos).
+"""
 
 # --- 0.6 -------------------------------------------------------------------------------------
 
@@ -108,6 +110,7 @@ title = "Phase 2 finished"
 type = "chore"
 phase = "v0-6"
 owner = "lead"
+status = "done"
 depends_on = ["live-checks-changelog"]
 acceptance = ["The 'done when' line of Phase 2 holds"]
 
@@ -120,63 +123,7 @@ owner = "you"
 status = "blocked"
 blocked_reason = "the MC container doesn't exist yet"
 
-[[tasks]]
-id = "containers-install-plugin"
-title = "docs/containers.md: the MC image must install the repo-kit plugin"
-type = "docs"
-phase = "v0-6"
-owner = "lead"
-status = "done"
-paths = ["docs/containers.md"]
-summary = """
-A plugin that is enabled in `.claude/settings.json` but not installed for the user is skipped silently, so an agent in
-the MC container would have no repo-kit skills and no prompt to say why. Found on 2026-11-30 when a session started in a
-worktree had no repo-kit skills until the plugin was installed.
-"""
-acceptance = [
-  "docs/containers.md says the MC image runs `claude plugin install repo-kit@repo-kit`, and why",
-  "It says how to check the plugin is installed, such as `rk doctor`",
-]
-
 # --- 0.7 -------------------------------------------------------------------------------------
-
-[[tasks]]
-id = "plugin-next-task-open-pr"
-title = "Plugin next-task and open-pr skills, with a [plugin] table"
-type = "feat"
-phase = "v0-7"
-owner = "lead"
-status = "done"
-paths = ["plugins/repo-kit"]
-summary = """
-Built on `rk tasks next --json`, `rk wt start --task` and `branch.<name>.rkTask`, which have shipped. They replace
-photo-ledger's own per-repo `.claude/skills/next-task` and `open-pr`.
-"""
-acceptance = [
-  "next-task takes the task from `rk tasks next --json` and starts it with `rk wt start --task`",
-  "open-pr adds `Task: <id>` to the PR body from rkTask, and `Closes #<issue>` when the task has an issue",
-  "A [plugin] table configures the skills",
-  "Each skill states its unattended behaviour",
-]
-
-[[tasks]]
-id = "doctor-plugin-installed"
-title = "doctor warns when the repo-kit plugin is enabled but not installed"
-type = "feat"
-phase = "v0-7"
-owner = "lead"
-status = "done"
-paths = ["src/repo_kit/doctor.py", "docs/troubleshooting.md"]
-summary = """
-doctor's `plugin` check only reads `.claude/settings.json`. A plugin enabled there but not installed for this user is
-skipped silently, which is how a worktree session on 2026-11-30 had no repo-kit skills.
-"""
-acceptance = [
-  "doctor WARNs when the plugin is enabled in .claude/settings.json but missing from ~/.claude/plugins/installed_plugins.json",
-  "That file is only read, never written, and a missing file is not an error",
-  "The WARN prints `claude plugin install repo-kit@repo-kit`",
-  "A unit test covers installed, not installed and no file",
-]
 
 [[tasks]]
 id = "wt-publish-spike"
@@ -184,11 +131,20 @@ title = "A wt publish spike through the Git Data API"
 type = "chore"
 phase = "v0-7"
 owner = "lead"
-status = "blocked"
-blocked_reason = "waits for a scratch repo with gth-release-bot installed (you)"
+status = "done"
 summary = """
 Check whether a custom author keeps the signature, and how symlinks, file modes, deletions and large binaries go
-through the Git Data API.
+through the Git Data API. Run against GreenMachine582/rk-scratch (private, `main` only, gth-release-bot installed).
+Found on 2026-12-09 with a user token (spike/* branches in rk-scratch):
+- Trees come back byte-identical (same tree SHA as local) with an executable (100755), a symlink (120000, sent as its
+  target's blob), nested folders, and deletions sent either as a full tree or as base_tree plus `sha: null` entries.
+- POST /git/blobs takes 40 MiB and refuses 45 MiB ("input was too large", HTTP 422): wt publish must refuse or
+  split around ~40 MiB per blob and say so.
+- PATCH ref with force=false refuses a non-fast-forward (HTTP 422 "Update is not a fast forward").
+- A user token gives unsigned commits in every author variant; a custom author alone also becomes the committer.
+- A custom author does not keep the signature. GitHub's docs ("About commit signature verification", "Signature
+  verification for bots") verify a bot's commit only when the request "contains no custom author information, custom
+  committer information, and no custom signature information". The live App-token run was dropped: the docs settle it.
 """
 acceptance = [
   "A custom author keeps its signature, or the spike says it doesn't",
@@ -201,172 +157,223 @@ title = "rk wt publish: re-create local commits through the Git Data API"
 type = "feat"
 phase = "v0-7"
 owner = "lead"
+status = "done"
 depends_on = ["wt-publish-spike"]
 summary = """
 Advance the remote fast-forward only, check the tree matches, and move the local branch. Never `--force`. MC passes the
-App installation token as `GH_TOKEN`; rk mints nothing.
+App installation token as `GH_TOKEN`; rk mints nothing. Blobs over ~40 MiB are refused before anything is pushed
+(the API's limit, per wt-publish-spike).
 """
 acceptance = [
   "The remote only ever advances fast-forward, and the tree is checked against the local one",
   "The local branch moves to the published commits",
   "No code path forces a push, and the token comes only from GH_TOKEN",
+  "Published commits send no author or committer, so GitHub signs them as the App; the local author is kept as a Co-authored-by trailer",
 ]
 
 [[tasks]]
-id = "json-remaining-commands"
-title = "--json on the remaining commands; doctor and status on the envelope"
+id = "review-md"
+title = "A seeded REVIEW.md: each repo's review rules, in a shape agents read"
 type = "feat"
 phase = "v0-7"
 owner = "lead"
 status = "done"
-summary = "`sync --check`, `github diff`, `branches prune`, `check *` and `fleet doctor|sync|upgrade`."
+priority = 3
+size = "s"
+summary = "MC's review gate reads it. Seeded, so each repo owns its rules after creation; the shape is documented so both sides agree on it."
 acceptance = [
-  "Each of those commands takes --json and prints one rk/1 envelope",
-  "doctor and status use the envelope",
-  "Every --json output validates against src/repo_kit/schemas/",
+  "templates/common/REVIEW.md, seeded: sections for Blockers, Nits (with the cap of 5), Out of scope, and repo-specific rules",
+  "docs/shared-files.md documents the sections and that REVIEW.md is seeded",
+  "A repo made from the python-lib or python-service starter gets it through bootstrap",
+  "rk sync is run and its result committed, so pr-checks / managed-files passes",
 ]
 
 [[tasks]]
-id = "release-0-7"
-title = "Release 0.7: --json, plugin skills, rk new, zizmor, coverage floor"
+id = "wt-done-throwaway"
+title = "rk wt done finishes a branch with nothing beyond a local base"
+type = "fix"
+phase = "v0-7"
+owner = "lead"
+status = "done"
+priority = 3
+size = "s"
+summary = """
+MC's diff-checking scouts work in a throwaway worktree from `rk wt start --from <builder branch>`, where the builder's
+branch is local and never pushed. `wt done` refuses those today: with no PR, `_nothing_beyond_base` only checks the
+base on origin, and the base's own commits count as unpushed. Under RK_UNATTENDED the overrides are rejected, so MC
+could never remove them.
+"""
+acceptance = [
+  "A branch with no commits beyond its base is finished, even when the base is a local branch",
+  "Commits that are on the base don't count as unpushed",
+  "No override flag is needed, and the existing refusals for real unpushed or unmerged work still hold",
+  "Tests cover a throwaway worktree started from a local, unpushed base",
+]
+
+[[tasks]]
+id = "release-0-8"
+title = "Release 0.8: wt publish, upgrade installs rk, REVIEW.md, wt done fix"
 type = "chore"
 phase = "v0-7"
 owner = "you"
 priority = 1
 size = "s"
 depends_on = [
-  "doctor-plugin-installed", "containers-install-plugin", "plugin-next-task-open-pr", "json-remaining-commands",
-  "seed-tasks-toml", "rk-new", "starters-ci", "zizmor-in-consumers", "coverage-and-no-shell", "deprecation-policy",
-  "architecture-consumers-mc",
+  "wt-publish-spike", "wt-publish", "review-md", "wt-done-throwaway", "upgrade-installs-engine",
+  "upgrade-reports-lock-writes", "drop-own-zizmor-job", "wt-publish-live-check",
 ]
 acceptance = [
-  "The release PR is merged and tagged, with test (starters) green on the dev to main PR",
-  "rk github apply on repo-kit swaps its required zizmor check to pr-checks / zizmor",
+  "The dev to main PR is merged with test (starters) and test (windows-latest) green",
+  "The release-please PR is merged and v0.8.0 is tagged",
 ]
 
-# --- Repo creation ---------------------------------------------------------------------------
-
 [[tasks]]
-id = "seed-tasks-toml"
-title = "rk install seeds a first tasks.toml and the TODO.md block"
-type = "feat"
-phase = "repo-new"
+id = "live-suite"
+title = "A live-fire suite in tests/live, run by the owner against real GitHub"
+type = "test"
+phase = "v0-7"
 owner = "lead"
 status = "done"
-priority = 2
+priority = 1
 size = "m"
 summary = """
-The adopt half: `rk bootstrap` on an existing repo then gives it everything MC's dropped `repo adopt` wanted, apart
-from repo memory, which stays MC's.
+Live checks become kept, automated tests that only the owner runs: they supply the App key and install Apps, and
+re-run the checks a release touches. Agents build the suite and never run it; the default pytest run and CI never
+collect it.
 """
 acceptance = [
-  "`rk install` seeds a tasks.toml (seeded: never touched again) when the repo has none",
-  "TODO.md gets the rendered tasks block, and `rk tasks check` passes on the result",
-  "The seeded file's header states the lifecycle and links docs/tasks.md#lifecycle",
+  "tests/live/ is outside testpaths, needs the `live` extra (pyjwt[crypto]), and skips unless RK_LIVE=1, or when CLAUDECODE or RK_UNATTENDED is set",
+  "The App comes from the rk secrets store (sops, in memory); no key or token is printed, passed in argv or left in a failure report, and the token covers only the *-scratch repo",
+  "test_live_wt_publish.py covers wt-publish-live-check's acceptance, with idempotent setup of the scratch repo, ruleset and branches",
+  "Each run writes a results file with no secrets, and docs/testing.md maps each check to the changes that call for it",
 ]
 
 [[tasks]]
-id = "rk-new"
-title = "rk new: a new GitHub repo from a starter, bootstrapped"
-type = "feat"
-phase = "repo-new"
-owner = "lead"
-priority = 2
-size = "l"
-depends_on = ["seed-tasks-toml"]
+id = "wt-publish-live-check"
+title = "Live check of rk wt publish with an App token before release"
+type = "test"
+phase = "v0-7"
+owner = "you"
+status = "done"
+priority = 1
+size = "s"
+depends_on = ["live-suite"]
 summary = """
-`rk new <name> --starter <kind>`: create the repo through `github.py`, render the starter (`repo_kit.starters`), run
-`uv lock`, make the first commit on `main`, create `dev`, then `rk bootstrap`. MC turns a brief into the first tasks.
+#114 was tested against FakeGitHub only (the scratch repo was gone). MC's publish-pr switches to it, so prove it live first.
+Held on 2026-12-18 on rk-scratch, after #124's deletion-mode fix and with the token scoped to the repo: 4 passed, App
+commits Verified, user-token commits unverified with the warning, no token exits 3. See docs/testing.md#last-run.
 """
 acceptance = [
-  "Safe to re-run, and ends with the list of what changed",
-  "`rk github apply` stays with you: rk new prints it as the next step",
-  "`--json` on the rk/1 envelope, and RK_UNATTENDED works for MC",
-  "The new repo has CI green on its first PR, and a seeded tasks.toml",
+  "Run with tests/live/test_live_wt_publish.py",
+  "On a scratch repo with dev requiring signed commits: a branch with an executable, a symlink, a deletion and a dev merge publishes, every commit Verified",
+  "A user token publishes with verified: false and the warning; no GH_TOKEN exits 3 before any merge",
+  "Results recorded in docs/testing.md under the live checks",
 ]
 
 [[tasks]]
-id = "starters-ci"
-title = "CI runs each starter's own checks on release PRs"
-type = "ci"
-phase = "repo-new"
+id = "tasks-merged-check"
+title = "`rk tasks check --merged`: tasks whose PR merged but aren't marked done"
+type = "feat"
+phase = "v0-7"
 owner = "lead"
 status = "done"
 priority = 3
 size = "s"
-acceptance = ["Release PRs run tests/unit/test_starters.py with RK_SLOW_TESTS=1, so a broken starter can't ship"]
+summary = """
+MC #28: `rk wt start --task` refused because a dependency had merged but was still `ready`. The lead marks tasks done
+by hand, so the file lags merges. rk reports the gap, reconciling from GitHub; the lead still makes the edit.
+"""
+acceptance = [
+  "For each task not done or dropped, finds a merged PR into the base whose head branch matches the task (the branch wt start --task makes)",
+  "Prints them with PR numbers; --json on the rk/1 envelope; writes nothing",
+  "`wt start --task` names such a merged dependency in its refusal, and the command to check it",
+]
+
+[[tasks]]
+id = "wt-done-head-in-base"
+title = "rk wt done finishes a branch whose head is in its base, even with a PR"
+type = "fix"
+phase = "future"
+owner = "lead"
+priority = 3
+size = "s"
+summary = """
+feat/upgrade-installs-engine (#111) was refused: its head (8d4bbbb) reached dev through a later PR, but because a
+PR exists and doesn't contain that head, `_nothing_beyond_base` is never consulted, so the override was needed.
+"""
+acceptance = [
+  "A branch whose head is an ancestor of its base is finished without --allow-unmerged, whether or not a PR exists",
+  "An open PR with commits not in the base is still refused",
+  "Unpushed and uncommitted-change refusals are unchanged",
+  "A scenario test covers a branch whose PR is stale but whose head merged through another PR",
+]
+
+[[tasks]]
+id = "rk-commit"
+title = "rk commit: commit a message given as data, checked by the commit rule"
+type = "feat"
+phase = "v0-7"
+owner = "lead"
+priority = 3
+size = "s"
+summary = """
+Moved from mission-control's commit tool (#36). A message passed through a shell gets mangled (heredocs, `$(...)`,
+Windows turning `\\n` into newlines); this takes it as data. MC's tool and the plugin's skills call it.
+"""
+acceptance = [
+  "`rk commit (--message-file F | --message -) [--path P ...] [--json]`: stages each path as a literal pathspec, then commits with git commit -F",
+  "The message is checked in-process with the rule in checks.py, before anything is staged",
+  "Nothing staged: refused with error code nothing_staged and the changed files listed; a bad message: commit_msg_invalid with the reasons",
+  "Never pushes and never rebases; on --json the rk/1 envelope carries the new commit's sha and subject",
+  "Scenario tests cover a message with $(...), backticks, quotes, %PATH% and CRLF/LF stored byte for byte; runs on Windows",
+  "The open-pr skill and docs/api.md use it",
+]
 
 # --- 1.0 -------------------------------------------------------------------------------------
 
 [[tasks]]
-id = "deprecation-policy"
-title = "Deprecation policy, and docs/api.md frozen"
-type = "docs"
-phase = "v1-0"
-owner = "lead"
-acceptance = [
-  "A deprecation policy is written down",
-  "docs/api.md is marked frozen for 1.0",
-]
-
-[[tasks]]
-id = "architecture-consumers-mc"
-title = "architecture.md section: Consumers: Mission Control"
-type = "docs"
-phase = "v1-0"
-owner = "lead"
-paths = ["docs/architecture.md"]
-acceptance = ["docs/architecture.md has a 'Consumers: Mission Control' section"]
-
-[[tasks]]
-id = "coverage-and-no-shell"
-title = "Coverage floor, and a no-shell-string test"
-type = "test"
-phase = "v1-0"
-owner = "lead"
-acceptance = [
-  "CI fails below a coverage floor",
-  "A test fails if any subprocess call takes a shell string",
-]
-
-[[tasks]]
-id = "zizmor-in-consumers"
-title = "zizmor in consumers (moved from Future)"
-type = "ci"
+id = "upgrade-installs-engine"
+title = "rk upgrade <version> installs that rk itself, then upgrades"
+type = "feat"
 phase = "v1-0"
 owner = "lead"
 status = "done"
-acceptance = ["Consumer repos run zizmor on their workflows through repo-kit"]
-
-[[tasks]]
-id = "zizmor-suppression-reasons"
-title = "zizmor suppressions carry a reason; no whole-audit disables"
-type = "ci"
-phase = "v1-0"
-owner = "lead"
-size = "s"
+priority = 1
+size = "m"
 summary = """
-From the #104 review. repo-kit's own `# zizmor: ignore[...]` lines give no reason, and nothing stops a
-`.github/zizmor.yml` from switching a whole audit off, which hides every later finding of that kind.
+Today an upgrade is two steps (`uv tool install --force …@vX`, then `rk upgrade`), and an activated venv can shadow
+the rk uv installed: on 2026-12-05 `rk upgrade 0.7.0` still ran the repo-kit venv's 0.6.0 and refused.
 """
 acceptance = [
-  "pr-checks fails on a `# zizmor: ignore[rule]` with no reason, and on a zizmor.yml that disables a whole audit",
-  "The rule lives in checks.py and runs through rk; repo-kit's own suppressions each give a reason",
-  "docs state the convention and the scan's scope: offline, .github/workflows only",
-  "docs/rulesets.md states that a new required check is version-gated, like ZIZMOR_SINCE",
+  "`rk upgrade <version>` and `--latest` (tag via github.py) run `uv tool install --force` for that tag when needed",
+  "It then runs the installed rk by absolute path from `uv tool dir --bin`, never the first rk on PATH",
+  "It refuses to replace an editable or source install of rk, and says what to do instead",
+  "It and `rk doctor` warn when the rk on PATH isn't uv's (e.g. an activated venv), naming both paths",
+  "`rk fleet upgrade` installs once, then upgrades each repo",
+  "Re-runnable, lists the engine install under Changed, has --json; unattended needs an explicit version",
+  "Tests use a fake uv runner; docs/adoption.md shows the one-step upgrade",
 ]
 
 [[tasks]]
-id = "zizmor-hash-pinned"
-title = "pr-checks installs zizmor with pinned hashes"
-type = "ci"
+id = "upgrade-reports-lock-writes"
+title = "rk upgrade lists every lock write and never drops a known entry"
+type = "fix"
 phase = "v1-0"
 owner = "lead"
+status = "done"
+priority = 1
 size = "s"
-summary = "From the #104 review: `pip install zizmor==<version>` runs in every consumer's CI with no hash check."
+summary = """
+Reproduced twice on 2026-12-05, the second time with #111 in: `rk upgrade` in repo-kit's own checkout, at the same
+version (0.7.0, editable venv), printed "already at 0.7.0 ... Changed: nothing" but rewrote .repo-kit.lock. It dropped
+the seeded `tasks.toml` entry (extras/tasks, which exists in that build) and added `ref_sha`/`ref_sha_version`, though
+every caller in repo-kit is unmanaged. #111's version-gated layer refusal is on its branch (8d4bbbb), not on dev.
+"""
 acceptance = [
-  "The pr-checks zizmor job installs with --require-hashes",
-  "docs say how to bump the version and its hashes, since Dependabot doesn't track it",
+  "A test with repo-kit's own .repo-kit.toml and lock fails on dev: same-version rk upgrade changes nothing",
+  "extras/tasks stays in the layer set on that path, and no ref_sha is written when lacks_ref_pin says no need",
+  "Any run that rewrites .repo-kit.lock lists it under Changed",
+  "require_known_layers refuses only when the engine is older than the lock or pin (#111's follow-up commits)",
 ]
 
 [[tasks]]
@@ -375,8 +382,8 @@ title = "Drop repo-kit's own zizmor job once pr-checks / zizmor is required"
 type = "ci"
 phase = "v1-0"
 owner = "lead"
+status = "done"
 size = "s"
-depends_on = ["zizmor-in-consumers"]
 summary = """
 #104 kept the old `zizmor` job in ci.yml and in [checks].required, so no PR is blocked until you run
 `rk github apply` on repo-kit, which swaps the required check to `pr-checks / zizmor`. Start this only after that.
@@ -401,7 +408,12 @@ title = "Bootstrap mission-control and claude-handoff, in [fleet.repos]"
 type = "chore"
 phase = "v1-0"
 owner = "you"
-summary = "You run `rk bootstrap`, a lead session prepares the diff."
+status = "done"
+summary = """
+Both on 0.7.0 and in [fleet.repos]: mission-control#20 (upgrade from 0.5.0), claude-handoff#1 (adoption); `rk github
+diff` matches on both. 0.7.0's upgrade dropped the extras/tasks lock entry (#112, fixed on dev), so mission-control's
+PR ran `rk sync` after `rk upgrade`.
+"""
 
 # --- Future ----------------------------------------------------------------------------------
 
@@ -537,3 +549,39 @@ phase = "future"
 owner = "lead"
 summary = "`ruff`/pytest config blocks, PR template, issue templates, `CODEOWNERS`, `SECURITY.md`."
 acceptance = ["Each file that repeats across repos is a managed template"]
+
+[[tasks]]
+id = "code-owner-review"
+title = "Opt-in code-owner review in the rulesets, with a managed CODEOWNERS"
+type = "feat"
+phase = "future"
+owner = "lead"
+summary = """
+Only for repos where PRs come from the bot or App: with one human maintainer, a required code-owner review would
+block that person's own PRs. Picks up CODEOWNERS from more-managed-files.
+"""
+acceptance = [
+  "A [review] table in .repo-kit.toml with code_owner_review = false by default; unknown keys stay errors",
+  "When true, the dev and main rulesets set require_code_owner_review and required_approving_review_count = 1, as Python dicts",
+  "CODEOWNERS becomes a managed template naming the repo's owner",
+  "rk github diff shows the change and rk github apply still asks first",
+]
+
+[[tasks]]
+id = "plugin-policy-hook"
+title = "Plugin PreToolUse hook backed by `rk hook pretool`: allow, ask or block"
+type = "feat"
+phase = "future"
+owner = "lead"
+summary = """
+Gives plain Claude sessions in an rk-managed repo the same guardrails MC's tool-policy gives its workers. Changes the
+plugin from skills only to skills plus one hook (docs/architecture.md). The hook stays a thin caller and the engine
+lives in rk (call, don't copy).
+"""
+acceptance = [
+  "`rk hook pretool` reads the hook JSON on stdin and prints allow, ask or block with a reason; standard library only",
+  "Rules live in a [policy] table in .repo-kit.toml; built-ins block force-push, rebase onto shared branches and writes outside the worktree",
+  "plugins/repo-kit declares the hook; plugin validation in CI covers it",
+  "Unit tests cover each answer and rule order; works on Windows (pathlib, argument lists)",
+  "docs/architecture.md and a new docs page describe the hook and its rules",
+]

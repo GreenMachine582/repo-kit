@@ -108,7 +108,7 @@ Mission Control (MC) drives rk as an agent API. It never reads rk's files or par
 | Turn a brief into a repo | `rk new <name> --starter <kind> --json` | Creates the GitHub repo, renders the starter, locks it, commits `main`, creates `dev`, installs repo-kit on `chore/adopt-repo-kit` and opens the first PR ([starters.md](starters.md#rk-new)). MC then writes the first tasks into the seeded `tasks.toml` |
 | Pick the next piece of work | `rk tasks next --json` | The `ready` task for an owner, with its branch and start command ([tasks.md](tasks.md)) |
 | Give an agent a branch | `rk wt start --task <id> --json` | One worktree per task; the task becomes `in_progress` from its branch alone |
-| Hand the work over | `rk wt sync --json`, then `rk wt done --json` | `wt sync` only on the Commander's approval, since workers hold no push credentials |
+| Hand the work over | `rk wt publish --json`, then `rk wt done --json` | `wt publish` only on the Commander's approval, with MC's App token in `GH_TOKEN`: workers hold no push credentials or signing key, and GitHub signs what the App publishes ([worktrees.md](worktrees.md#-rk-wt-publish-branch)) |
 
 Every MC agent runs with `RK_UNATTENDED=1` ([api.md](api.md#unattended-mode)), so rk never waits on a person: a question
 becomes `needs_person`, the `wt done` overrides are rejected with `unattended_override`, and the person-only commands

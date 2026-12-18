@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 import repo_kit
-from repo_kit import files, git, lock, tasks, unattended
+from repo_kit import engine, files, git, github, lock, tasks, unattended
 from repo_kit.config import (
     REPO_CONFIG_NAME,
     ProjectConfig,
@@ -33,6 +33,7 @@ from repo_kit.config import (
     load_repo_config,
     load_user_config,
     user_config_path,
+    with_version,
 )
 from repo_kit.credentials import (
     App,
@@ -709,7 +710,7 @@ def upgrade(
 
     ref_sha = resolve_ref(repo_root, version, resolve_sha, say)
     plan = files.plan_sync(
-        repo_root, replace(config, version=version), owner, repo, templates, ref_sha
+        repo_root, with_version(config, version), owner, repo, templates, ref_sha
     )
     say(files.summary(_with_pin_row(plan, version) if new_text != old_text else plan))
     files.raise_if_refused(plan)
@@ -740,13 +741,42 @@ def upgrade(
     return result
 
 
-def run_upgrade(cwd: Path, version: str | None, *, changed: list[str]) -> None:
-    """The command: move the pin of the checkout `cwd` is in."""
+def run_upgrade(
+    cwd: Path,
+    version: str | None,
+    *,
+    changed: list[str],
+    say: Callable[[str], None] = print,
+    latest: bool = False,
+    uv: engine.Uv | None = None,
+    latest_release: Callable[[], str] | None = None,
+    source: Callable[[], str | None] | None = None,
+) -> UpgradeResult | engine.Delegated:
+    """The command: move the pin of the checkout `cwd` is in.
+
+    When the release asked for (`version`, or the newest with `latest`) isn't the running rk's,
+    install that rk with `uv tool install --force` and run `rk upgrade` with it by absolute path:
+    the result is then a `Delegated` (its exit code and `--json` document). The repo lock is
+    taken by the rk that does the upgrade, never held across the install. A uv given as `uv`
+    also checks the rk on PATH is uv's, and says so if not.
+    """
     repo_root, _url, owner, repo = _origin(cwd)
+    release = latest_release or github.latest_release
+    target = engine.target_version(version, latest, release)
+    if uv is not None and (mismatch := engine.path_mismatch(uv)):
+        say(f"warning: {engine.mismatch_text(*mismatch)}")
+    running = repo_kit.__version__
+    if target is not None and running not in (files.UNRELEASED, target):
+        args = ["upgrade", target, "--json"]
+        return engine.install_and_run(
+            target, args, cwd=cwd, changed=changed, uv=uv or engine.UvCli(), capture=True,
+            say=say, source=source or engine.source_install,
+        )  # fmt: skip
     with lock.repo_lock(repo_root, command="upgrade"):
-        upgrade(
-            repo_root, owner, repo, version, changed=changed, resolve_sha=git.resolve_release_sha
-        )
+        return upgrade(
+            repo_root, owner, repo, target, changed=changed, say=say,
+            resolve_sha=git.resolve_release_sha,
+        )  # fmt: skip
 
 
 def bootstrap(

@@ -93,7 +93,7 @@ task's id counts as well.
 | State | When |
 |---|---|
 | `in_progress` | `open`, and a local or `origin` branch for it exists, or an open PR has that head |
-| `shipped` | `open` in the file, but a PR for that branch is merged. `rk tasks check` warns to mark it done |
+| `shipped` | `open` in the file, but a PR for that branch is merged. `rk tasks check` warns to mark it done, and `rk tasks check --merged` lists them. A task is found by the branch `wt start --task` makes (`<type>/<id>`) or a branch whose `rkTask` config names it; a PR from any other hand-named branch isn't matched |
 | `ready` | `open`, every `depends_on` is `done` or `dropped`, not in a parked phase, and no claim above |
 | `waiting` | `open`, and some dependency isn't `done` or `dropped` |
 | `parked` | `open` and ready otherwise, but its phase is `parked` |
@@ -165,6 +165,7 @@ Each takes `--json` (one `rk/1` envelope, see [api.md](api.md)). All are read-on
 
 | Command | Does |
 |---|---|
+| `rk tasks check --merged` | Instead of validating, lists the open tasks whose PR has merged (id, PR number, head branch), as `result.merged` with `--json`. Writes nothing and never fails for it: offline, or an origin that isn't on GitHub, it prints a note and lists nothing. The lead still marks them done |
 | `rk tasks check` | Validates the file and reports every problem at once, then warns about `shipped` tasks and checks that the `render` file is in sync. Exit 1 on any error |
 | `rk tasks list [--status S] [--owner O] [--phase P] [--ready]` | Every task with its derived state. `--status` matches the stored status or the derived state |
 | `rk tasks show <id>` | One task, its dependencies and its derived state |
@@ -226,7 +227,7 @@ Workers leave `tasks.toml` and the rendered file alone. The lead edits `tasks.to
    `<base>` is `--from` or the profile's default. A stale main checkout can't decide. A file that isn't there is
    `task_file_missing`, an invalid one fails with its own errors, and an unknown id is `unknown_task`.
 2. The branch is `<type>/<id>`. The task must be `ready`, or rk refuses with `task_not_ready` and creates nothing, and
-   the message says why (waiting on, parked, blocked, already in progress, shipped, done).
+   the message says why (waiting on, parked, blocked, already in progress, shipped, done). A dependency that still waits in the file but whose PR has merged is named with its PR number, and the message points to `rk tasks check --merged`: it doesn't make the task ready, because the lead marks it done first.
 3. The worktree is made as for any `wt start`, and rk records `branch.<name>.rkTask = <id>`.
    `rk tasks` and the PR skills use that to tie a branch back to its task.
 

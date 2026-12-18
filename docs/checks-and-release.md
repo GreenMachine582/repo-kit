@@ -115,7 +115,7 @@ audits that need GitHub's API don't run), and not composite actions or other fol
   `manylinux_2_28_x86_64` wheel (what `ubuntu-latest` installs). Dependabot doesn't track it, so bump by hand: get
   the new version's hashes from `https://pypi.org/pypi/zizmor/<version>/json` (`urls[].digests.sha256`, the
   `manylinux_2_28_x86_64` wheel), then change the version in the step name and the pin together with `ZIZMOR_SHA256`
-  in the `zizmor` job of `.github/workflows/pr-checks.yml`. repo-kit's own `ci.yml` pins the version too.
+  in the `zizmor` job of `.github/workflows/pr-checks.yml`, which also audits repo-kit's own workflows.
 
 ### Check names and rulesets stay in step
 

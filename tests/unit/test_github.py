@@ -407,3 +407,62 @@ def test_the_repo_creator_asks_gh_to_make_an_empty_private_repo(monkeypatch):
 
     assert url == "https://github.com/me/tool.git"
     assert gh.calls == [["user"], ["repos/me/tool"], ["repo", "create", "me/tool", "--private"]]
+
+
+# --- the Git Data API (`rk wt publish`) ---
+
+
+def test_create_blob_sends_base64_on_stdin(client, monkeypatch):
+    gh = FakeGh(monkeypatch, {"sha": "b1"})
+    assert client.create_blob(b"\x00bytes\xff") == "b1"
+    assert gh.calls == [["-X", "POST", "repos/o/r/git/blobs", "--input", "-"]]
+    body = json.loads(str(gh.stdin[0]))
+    assert body == {"content": base64.b64encode(b"\x00bytes\xff").decode(), "encoding": "base64"}
+
+
+def test_create_tree_with_a_base_and_a_deletion(client, monkeypatch):
+    gh = FakeGh(monkeypatch, {"sha": "t1"})
+    entries = [
+        github_module.TreeEntry("run.sh", "100755", "b1"),
+        github_module.TreeEntry("gone.txt", "100644", None),
+    ]
+    assert client.create_tree("t0", entries) == "t1"
+    assert json.loads(str(gh.stdin[0])) == {
+        "base_tree": "t0",
+        "tree": [
+            {"path": "run.sh", "mode": "100755", "type": "blob", "sha": "b1"},
+            {"path": "gone.txt", "mode": "100644", "type": "blob", "sha": None},
+        ],
+    }
+
+
+def test_create_commit_names_no_author_or_committer(client, monkeypatch):
+    answer = {"sha": "c1", "verification": {"verified": True, "reason": "valid"}}
+    gh = FakeGh(monkeypatch, answer)
+    made = client.create_commit("feat: x\n", "t1", ["p1"])
+    assert (made.sha, made.verified, made.reason) == ("c1", True, "valid")
+    assert json.loads(str(gh.stdin[0])) == {"message": "feat: x\n", "tree": "t1", "parents": ["p1"]}
+
+
+def test_update_ref_is_fast_forward_only(client, monkeypatch):
+    gh = FakeGh(
+        monkeypatch,
+        {"ref": "refs/heads/feat/x"},
+        failure("gh: Update is not a fast forward (HTTP 422)"),
+    )
+    assert client.update_ref("feat/x", "c1") is True
+    assert client.update_ref("feat/x", "c2") is False
+    assert gh.calls[0] == ["-X", "PATCH", "repos/o/r/git/refs/heads/feat/x", "--input", "-"]
+    assert json.loads(str(gh.stdin[0])) == {"sha": "c1", "force": False}
+
+
+def test_create_ref_and_other_failures(client, monkeypatch):
+    gh = FakeGh(
+        monkeypatch,
+        failure("gh: Reference already exists (HTTP 422)"),
+        failure("gh: Resource not accessible by integration (HTTP 403)"),
+    )
+    assert client.create_ref("feat/x", "c1") is False
+    assert json.loads(str(gh.stdin[0])) == {"ref": "refs/heads/feat/x", "sha": "c1"}
+    with pytest.raises(GitHubError):
+        client.create_ref("feat/x", "c1")
