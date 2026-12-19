@@ -9,10 +9,10 @@ You never merge the PR. The user does.
 
 ## 1. Preconditions
 
-- You're on a feature branch in its own worktree, never a long-lived branch (`dev` or `main`).
+- You're on a feature branch in its own worktree, never a long-lived branch (`main`, and `dev` on dev-main).
 - The work is committed, as Conventional Commits whose first line is at most 100 characters, with a body that says why.
-  Check them with `rk check commits origin/<base>..HEAD`, where `<base>` is the PR's base (`dev` unless the branch was
-  started with `--from`).
+  Check them with `rk check commits origin/<base>..HEAD`, where `<base>` is the PR's base (the profile's default base,
+  `dev` or `main`, unless the branch was started with `--from`).
 - End every commit message with the attribution line from the session's instructions.
 - Commit with `rk commit`, never with a message on the command line. Write the message to a file in the scratchpad,
   named after the branch (`msg-feat-x.txt`), then run `rk commit --message-file <file> --path <p> ...`. It checks the

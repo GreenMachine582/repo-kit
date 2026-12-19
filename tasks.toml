@@ -14,11 +14,6 @@ line; the `rk/1` envelope, error codes, exit codes and `--json` on `wt *` and `f
 """
 done_when = "`rk fleet doctor` is all OK from the MC container."
 
-[phases.v0-7]
-title = "1.0: rk as the agent API, 0.7"
-order = 7
-done_when = "every command MC calls has `--json` on the envelope."
-
 [phases.v1-0]
 title = "1.0: rk as the agent API, 1.0"
 order = 10
@@ -70,28 +65,6 @@ acceptance = [
   "An open PR with commits not in the base is still refused",
   "Unpushed and uncommitted-change refusals are unchanged",
   "A scenario test covers a branch whose PR is stale but whose head merged through another PR",
-]
-
-[[tasks]]
-id = "rk-commit"
-title = "rk commit: commit a message given as data, checked by the commit rule"
-type = "feat"
-phase = "v0-7"
-owner = "lead"
-status = "done"
-priority = 3
-size = "s"
-summary = """
-Moved from mission-control's commit tool (#36). A message passed through a shell gets mangled (heredocs, `$(...)`,
-Windows turning `\\n` into newlines); this takes it as data. MC's tool and the plugin's skills call it.
-"""
-acceptance = [
-  "`rk commit (--message-file F | --message -) [--path P ...] [--json]`: stages each path as a literal pathspec, then commits with git commit -F",
-  "The message is checked in-process with the rule in checks.py, before anything is staged",
-  "Nothing staged: refused with error code nothing_staged and the changed files listed; a bad message: commit_msg_invalid with the reasons",
-  "Never pushes and never rebases; on --json the rk/1 envelope carries the new commit's sha and subject",
-  "Scenario tests cover a message with $(...), backticks, quotes, %PATH% and CRLF/LF stored byte for byte; runs on Windows",
-  "The open-pr skill and docs/api.md use it",
 ]
 
 # --- Trunk-only repos ------------------------------------------------------------------------
@@ -178,7 +151,7 @@ owner = "lead"
 depends_on = ["main-only-profile"]
 summary = """
 After 0.9.0 ships and repo-kit is upgraded to it (its CI runs the pinned engine, and 0.8.0 doesn't know main-only).
-One PR: `.repo-kit.toml` to main-only with `[release] enabled = true`, release-self.yml without the back-merge,
+One PR: `.repo-kit.toml` to main-only (which always releases), release-self.yml without the back-merge,
 ci.yml's push branches, CLAUDE.md (PRs into main, `rk check commits origin/main..HEAD`), and the docs and skills that
 say `dev`. Then the owner's steps in apply-repo-kit-main-only.
 """

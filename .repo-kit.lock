@@ -15,7 +15,7 @@
       "mode": "block"
     },
     ".release-please-manifest.json": {
-      "layer": "profiles/dev-main",
+      "layer": "profiles/main-only",
       "mode": "seeded",
       "sha256": "b9c66e0126774ab9fa34536f15972438356e7035724a2c0f0ca3b125967e6399"
     },
@@ -27,20 +27,20 @@
     "CONTRIBUTING.md": {
       "blocks": {
         "branches": {
-          "layer": "profiles/dev-main",
-          "sha256": "733cd3ad5cb92f866178df6bb1b0d096f206d79473caee7d606ae26e1bc8f4aa"
+          "layer": "profiles/main-only",
+          "sha256": "c8eb037a8df0fc2ebdc0563d3d9be2d7c7eece203b09d270fb959b215593750a"
         },
         "chained-prs": {
-          "layer": "profiles/dev-main",
-          "sha256": "d96c0d81f9495c3af8249626fa7e39b81b72c8bd8f3c64f9ef669268706a9d63"
+          "layer": "profiles/main-only",
+          "sha256": "af6d4f5384de044e0083121f2bffd83dcae8ca0a3e3911cc48f57038d0eb16c1"
         },
         "pull-requests": {
-          "layer": "profiles/dev-main",
-          "sha256": "d4c37a324ac2575b3477205f84f895daa20d71ec9dc2db3cc7d38b4c2c8eacb1"
+          "layer": "profiles/main-only",
+          "sha256": "741c0d639b722cabe8a52b5e5e91a1cbcb35697e1203960b8428de777182f21f"
         },
         "releasing": {
-          "layer": "profiles/dev-main",
-          "sha256": "a57b5893764cd4078d83a1f9c68d73b7fb4a6c837bf576a22c1ca7ef1c3b5c53"
+          "layer": "profiles/main-only",
+          "sha256": "3fc65e122dcda1d8b7d1d5daa533cf321de9420a1f71200f9a05fc35b929b42f"
         }
       },
       "mode": "block"
@@ -51,7 +51,7 @@
       "sha256": "c9b23c56ee69db5f862dce4c3a8b93d0d555b799417c8015239eb3f05467a102"
     },
     "release-please-config.json": {
-      "layer": "profiles/dev-main",
+      "layer": "profiles/main-only",
       "mode": "managed",
       "sha256": "d6bc16810bce5c11123260f04cd195bac40fb61b751d78e7eaa2e42dac2112d3"
     },
