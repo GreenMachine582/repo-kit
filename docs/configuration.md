@@ -15,7 +15,7 @@ that compare against it ([adoption.md](adoption.md#versioning)).
 
 ```toml
 version = "1.4.0"                 # the ONE pin; every generated caller uses it
-profile = "dev-main"              # or "main-only": one trunk, `main` (see Profiles below)
+profile = "dev-main"              # or "main-only" or "live": one trunk, `main` (see Profiles below)
 
 [project]
 name = "greentechhub-core"
@@ -30,11 +30,14 @@ required = ["test"]               # this repo's own CI jobs that rulesets must r
 pr_title = "not-conventional"     # or "conventional" (for squash-merge repos); also picks the CONTRIBUTING text
 commit_header_max = 100
 
-[release]
-enabled = true                    # cut releases; unset = the profile's default (dev-main on, main-only off)
+[release]                         # not with `live`, which cuts no releases
 app = "gth-release-bot"           # the only actor allowed to create v* tags; bypasses dev for the back-merge
 app_id = 5058502                  # that App's numeric ID, for the rulesets' bypass lists
 back_merge = true                 # merge main back into dev after a release (dev-main only)
+
+# [deploy]                        # live only: the GitHub environment a deploy runs in
+# environment = "production"      # rk configure keeps it usable from `main` alone
+# secrets = ["DEPLOY_SECRET"]     # must be in that environment, never repo-level; doctor checks
 
 [rulesets]
 require_signatures = true         # signed commits on the long-lived branches; false for a repo with no signing set up
@@ -54,7 +57,7 @@ file = "tasks.toml"               # the task file: a plain relative path from th
 render = ""                       # "" = none; else a file with a generated tasks block, such as "TODO.md"
 stale_days = 90                   # warn on an open or blocked task not edited for this long; 0 = off
 idle_claim_days = 14              # warn on a task in progress whose branch hasn't moved for this long; 0 = off
-release_every = 5                 # warn release_due at this many feat/fix commits since the latest tag; 0 = off
+release_every = 5                 # warn release_due at this many feat/fix commits since the latest tag; 0 = off (not with live)
 
 [plugin]
 read = ["CLAUDE.md", "docs/architecture.md"]   # files next-task reads before it plans
@@ -75,7 +78,8 @@ gth_packages = ["greentechhub-core", "greentechhub-fastapi"]
 | `profile` | Templates (`templates/profiles/<profile>/`), the default base for `wt start`, rulesets and settings |
 | `[project]` | `release-please-config.json` (`release_type`, `name`, `extra_files`), the manifest |
 | `[checks]` | `pr-checks` and the required checks in the rulesets ([checks-and-release.md](checks-and-release.md)) |
-| `[release]` | Whether the repo releases (`enabled`): `release.yml`, the release-please files, the tags ruleset and gth-release-bot |
+| `[release]` | The release App and the back-merge, for the profiles that release (`dev-main`, `main-only`) |
+| `[deploy]` | `live` only: the deploy environment `rk configure` restricts to `main`, and the secrets `rk doctor` checks are in it ([below](#deploy)) |
 | `[rulesets]` | The branch rulesets: `require_signatures` adds the signed-commits rule ([rulesets.md](rulesets.md)), and `doctor` checks that git here signs |
 | `[update_prs]` | `update-prs` ([pr-updates.md](pr-updates.md)) |
 | `[worktree]` | `wt start` (`setup`), `wt sync` (`check`), `wt done` (`env_dirs`) ([worktrees.md](worktrees.md)) |
@@ -89,16 +93,31 @@ gth_packages = ["greentechhub-core", "greentechhub-fastapi"]
 The branch model. It is picked once, by `rk install --profile` (or by hand in `.repo-kit.toml`), and `dev-main` stays
 the default. Switching later is an edit and an `rk sync` ([adoption.md](adoption.md#switching-profile)).
 
-| | `dev-main` (default) | `main-only` |
-|---|---|---|
-| Long-lived branches | `dev` (default branch, PR base) and `main` (releases only) | `main` alone: the default branch, the base of every PR |
-| Releases | Always: a `dev` → `main` PR, then release-please on `main`, then a back-merge into `dev` | Off unless `[release].enabled = true`: then release-please on `main`, and no back-merge |
-| Rulesets | `repo-kit: dev`, `repo-kit: main`, `repo-kit: tags` | `repo-kit: main`, plus `repo-kit: tags` with releases |
-| Apps | gth-pr-bot (on `dev`), gth-release-bot (on `main`) | gth-pr-bot, plus gth-release-bot with releases, both on `main` |
-| For | Libraries and services that others pin by tag | Trunk-only repos, such as infrastructure (HomeLab, homelab-cluster) |
+| | `dev-main` (default) | `main-only` | `live` |
+|---|---|---|---|
+| Long-lived branches | `dev` (default branch, PR base) and `main` (releases only) | `main` alone: the default branch, the base of every PR | `main` alone, and it is what runs |
+| Releases | A `dev` → `main` PR, then release-please on `main`, then a back-merge into `dev` | release-please on `main`, and no back-merge | None: a merge to `main` is what goes live. No tags, changelog or release files |
+| Merging | Checks pass | Checks pass | Checks pass **and** the PR is up to date with `main` (strict) |
+| Rulesets | `repo-kit: dev`, `repo-kit: main`, `repo-kit: tags` | `repo-kit: main`, `repo-kit: tags` | `repo-kit: main` (strict) |
+| Apps | gth-pr-bot (on `dev`), gth-release-bot (on `main`) | Both, on `main` | gth-pr-bot, on `main` |
+| Tasks | Prunable once a tag ships them; `release_due` | As dev-main | Prunable once on `main` (`prune_after_merge`); no `release_due` |
+| For | Libraries and services that others pin by tag | Trunk-only repos others pin by tag, such as repo-kit | Repos whose `main` is deployed or pulled: infrastructure (HomeLab, homelab-cluster) |
 
-`[release].enabled = false` with `dev-main` is an error (its `main` only takes releases), and so is
-`[release].back_merge = true` with `main-only` (there is no second branch).
+The profile alone decides whether a repo releases, so no key can contradict it. These are errors:
+`[release].back_merge = true` with `main-only` (there is no second branch), any `[release]` key or
+`[tasks].release_every` with `live` (nothing is released), and `[deploy]` with anything but `live`.
+
+### `[deploy]`
+
+For a `live` repo whose `main` is deployed by a workflow, such as one that calls a webhook. Optional: a repo that
+something else pulls from `main` (Flux, a cron job) needs none.
+
+| Key | |
+|---|---|
+| `environment` | A GitHub environment, such as `"production"`. `rk configure` creates it, or restricts it, so only `main` may use it, and `rk doctor` FAILs when any other branch can |
+| `secrets` | Secret names that belong in that environment. `rk doctor` WARNs about each one that is a repo-level secret (which a workflow on any pushed branch can read) or missing from the environment. rk can't read a secret, so it never moves one: the warning names the `gh secret set NAME --env ENV` and `gh secret delete NAME` that do. Needs `environment` |
+
+The deploy workflow is the repo's own: give its job `environment: <name>`, or it can't read the secrets.
 
 ### `[tasks]`
 
@@ -108,7 +127,7 @@ the default. Switching later is an edit and an `rk sync` ([adoption.md](adoption
 | `render` | A file whose tasks block (`<!-- >>> repo-kit: tasks -->` … `<!-- <<< repo-kit: tasks -->`) `rk tasks render` keeps in sync with the task file; `""` (the default) means none. The same path rule, and it can't be the task file, `CHANGELOG.md` or `.repo-kit.toml`. Text outside the block is never touched |
 | `stale_days` | Days an open (`ready` or `waiting`) or `blocked` task can go unedited in the task file before `stale_task` warns; default 90, `0` turns it off ([tasks.md](tasks.md#staleness)) |
 | `idle_claim_days` | Days a task's branch can go without moving before `idle_claim` warns; default 14, `0` turns it off |
-| `release_every` | How many `feat` and `fix` commits since the latest tag make `rk tasks check` warn `release_due`; default 5, `0` turns it off ([tasks.md](tasks.md#lifecycle)) |
+| `release_every` | How many `feat` and `fix` commits since the latest tag make `rk tasks check` warn `release_due`; default 5, `0` turns it off ([tasks.md](tasks.md#lifecycle)). Not with `live`, which never warns it |
 
 In the task file, a phase also takes an optional `summary` (Markdown, rendered under its heading), next to `title`,
 `order`, `done_when` and `parked` ([tasks.md](tasks.md#format)).

@@ -129,8 +129,8 @@ runs in every caller either way, and passes when there is no task file, so calle
 ## `release.yml`
 
 Wraps the release-please action. `dev-main` repos get this caller, managed by `rk sync`
-(`.github/workflows/release.yml`), and so do `main-only` repos with `[release].enabled = true`, with
-`back-merge-into: ""` (one branch, nothing to merge back into):
+(`.github/workflows/release.yml`), and so do `main-only` repos, with `back-merge-into: ""` (one branch, nothing to
+merge back into). `live` repos cut no releases and get no `release.yml` ([below](#going-live-on-live)):
 
 ```yaml
 on:
@@ -186,12 +186,26 @@ commits merged since the last tag.
 5. gth-release-bot tags `vX.Y.Z` and publishes the GitHub Release. It is the only actor that may create `v*` tags,
    and its environment, with the key, is restricted to `main`.
 
-A `main-only` repo without `[release].enabled` gets none of this: no `release.yml`, no release-please files, no
-tags ruleset, and no gth-release-bot ([configuration.md](configuration.md#profiles)).
+### Going live on `live`
+
+A `live` repo's `main` is what runs, so there is nothing to release: no `release.yml`, no release-please files, no
+tags or tags ruleset, no changelog, and no gth-release-bot ([configuration.md](configuration.md#profiles)).
+
+1. Feature PRs into `main` pass their checks, **on a head that is up to date with `main`**: the `repo-kit: main`
+   ruleset is strict. update-prs merges `main` into ready PRs when it moves, so they stay mergeable.
+2. A maintainer merges one. That merge is the approval to deploy it.
+3. What runs follows `main`: the repo's own deploy workflow on a push to `main`, or a system that pulls it (Flux, a
+   cron job). rk doesn't write that workflow. `[deploy].environment` gives it an environment only `main` may use,
+   for its secrets ([configuration.md](configuration.md#deploy)).
+4. To roll back, open a revert PR into `main` and merge it like any other. `main` is never force-pushed, reset or
+   deleted, so what runs is always a commit on it.
+
+Done tasks follow the same rule: one is prunable once the commit that marked it done is on `main`
+(`prune_after_merge`), and `release_due` never warns ([tasks.md](tasks.md#staleness)).
 
 ### `release-please-config.json` and the manifest
 
-`dev-main` repos (and `main-only` ones with releases) get both from `rk sync`:
+`dev-main` and `main-only` repos get both from `rk sync`:
 
 - **`release-please-config.json`** is managed. Only `release-type` (`[project].release_type`), `package-name`
   (`[project].name`) and `extra-files` (`[project].extra_files`) vary, so the version-bump rules are identical in

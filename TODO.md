@@ -19,22 +19,17 @@ Done when `rk fleet doctor` is all OK from the MC container.
 
 - [ ] **(you)** Run rk fleet doctor from the MC container: 0.6's exit test (blocked: the MC container doesn't exist yet)
 
-## 1.0: rk as the agent API, 0.7
+## Trunk-only repos: the main-only and live profiles
 
-Done when every command MC calls has `--json` on the envelope.
+For repos with one long-lived branch. `live` is for repos whose `main` is what runs, HomeLab (whose `dev` is already
+gone) and homelab-cluster; `main-only` is for repos that release from it, repo-kit itself. Both are opt-in, and
+dev-main stays the default. Both ship in 0.9.0, and each repo switches after that.
 
-- [ ] **(lead)** rk commit: commit a message given as data, checked by the commit rule
+Done when HomeLab and homelab-cluster are on live, repo-kit is on main-only, and `rk github diff` matches on each.
 
-## Trunk-only repos: the main-only profile
-
-For repos with one long-lived branch: HomeLab (whose `dev` is already gone) and homelab-cluster, then repo-kit itself.
-`main-only` is opt-in; dev-main stays the default. The profile ships in 0.9.0, and each repo switches after that.
-
-Done when HomeLab, homelab-cluster and repo-kit are on main-only, and `rk github diff` matches on each.
-
-- [ ] **(lead)** main-only profile, for a trunk-only flow
-- [ ] **(you)** Switch HomeLab to main-only (its dev is already gone)
-- [ ] **(you)** Adopt homelab-cluster on main-only
+- [ ] **(lead)** live profile, for repos whose main is what runs
+- [ ] **(you)** Switch HomeLab to live (its dev is already gone)
+- [ ] **(you)** Adopt homelab-cluster on live
 - [ ] **(lead)** Move repo-kit itself to main-only
 - [ ] **(you)** Apply repo-kit's switch to main-only and delete dev
 

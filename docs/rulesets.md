@@ -60,10 +60,23 @@ The same builders, with one long-lived branch ([configuration.md](configuration.
 |---|---|
 | Repo settings | As `dev-main`, with default branch `main` |
 | `repo-kit: main` ruleset | As `repo-kit: dev` above, on `refs/heads/main`. Only the admin role bypasses it, for pull requests: there is no back-merge, so the release App never does |
-| `repo-kit: tags` ruleset | Only with `[release].enabled = true`. As above: only the release App creates `v*` tags, and nobody moves or deletes one |
+| `repo-kit: tags` ruleset | As above: only the release App creates `v*` tags, and nobody moves or deletes one |
 
 A release is the merge of release-please's `chore(main): release X.Y.Z` PR, a PR like any other, so it needs the
 same required checks and the same review as a feature PR. Merging a feature never releases anything by itself.
+
+## What `live` generates
+
+One long-lived branch that is what runs, and no releases:
+
+| Item | Setting |
+|---|---|
+| Repo settings | As `dev-main`, with default branch `main` |
+| `repo-kit: main` ruleset | As `main-only`'s, but **strict**: `strict_required_status_checks_policy` is on, so a PR must be up to date with `main` before it merges. What merges goes live, so it must have been tested against what is live. update-prs merges `main` into ready PRs when it moves, so nobody does it by hand |
+| No `repo-kit: tags` | Nothing is tagged, and gth-release-bot isn't used |
+
+The deploy environment (`[deploy]`) isn't a ruleset or a repo setting: `rk configure` keeps it, and `rk doctor`
+checks it ([configuration.md](configuration.md#deploy)).
 
 ## Commands
 
@@ -80,7 +93,7 @@ Rulesets are matched by name (`repo-kit: dev`, `repo-kit: main`, `repo-kit: tags
 left alone and listed, so a GTH repo's old `dev`, `main` and `release tags` rulesets stay until you delete them.
 
 A ruleset named `repo-kit: …` that the profile no longer builds is **stale**: `repo-kit: dev` after a switch to
-`main-only`, or `repo-kit: tags` once releases are off. Only rk names a ruleset that way, so the diff shows it as
+`main-only` or `live`, and `repo-kit: tags` too after a switch to `live`. Only rk names a ruleset that way, so the diff shows it as
 `stale, no longer built (would be deleted)`, and `apply` deletes it after the same question, last, once what
 replaces it is in place. A similar name that isn't exactly rk's (`repo-kit dev`, `main: commit-style`) is never
 stale: it stays in the "Left alone" list.
