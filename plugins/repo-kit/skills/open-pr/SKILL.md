@@ -14,6 +14,11 @@ You never merge the PR. The user does.
   Check them with `rk check commits origin/<base>..HEAD`, where `<base>` is the PR's base (`dev` unless the branch was
   started with `--from`).
 - End every commit message with the attribution line from the session's instructions.
+- Commit with `rk commit`, never with a message on the command line. Write the message to a file in the scratchpad,
+  named after the branch (`msg-feat-x.txt`), then run `rk commit --message-file <file> --path <p> ...`. It checks the
+  message before staging anything, and stores it byte for byte, so `$(...)`, backticks, quotes and newlines survive
+  the shell. If it refuses with `nothing_staged`, name the files with `--path`. If this rk has no `rk commit` (older
+  than the release that added it), use `git commit -F <file>`.
 
 ## 2. Run the checks
 

@@ -38,12 +38,24 @@ exit-code contract. Nothing needs scraping from text.
 | `rk check pr-title <title> --json` | [check-pr-title.json](../src/repo_kit/schemas/check-pr-title.json) |
 | `rk check pre-commit --json` | [check-pre-commit.json](../src/repo_kit/schemas/check-pre-commit.json) |
 | `rk new <name> --starter <kind> --json` | [new.json](../src/repo_kit/schemas/new.json) |
+| `rk commit (--message-file F \| --message -) [--path P ...] --json` | [commit.json](../src/repo_kit/schemas/commit.json) |
 
 `wt start`'s `result` has `branch`, `task` (the id when started with `--task`, else null), `path`, `base` and
 `start_point`, plus `existed` (true when `--if-missing` returned
 a worktree that was already there), `setup` (`ran`, `skipped` or `already_done`) and `setup_left`
 (`{"changed": [...], "ignored": [...]}`: files setup left that would make `wt sync` or `wt done` refuse; both empty
 when the tree is clean).
+
+`rk commit` is how a tool commits: the message is data, never a shell argument. Pass it as a file (`--message-file`) or
+on stdin (`--message -`). It is checked with the commit rule in `checks.py` before anything is staged, and refused
+with one `commit_msg_invalid` error per reason. Each `--path` is then staged as a literal pathspec, relative to the
+current folder (`*` is a character, not a pattern). With nothing staged it refuses with `nothing_staged`, and the
+message lists the changed files. The commit is `git commit -F` with `--cleanup=verbatim`, so the message is stored
+byte for byte: `$(...)`, backticks, quotes, `%PATH%`, CRLF or LF. The repo's hooks still run. During a merge the
+header check is skipped, as the `commit-msg` hook skips it. `result` has the new commit's `sha` (all 40 characters),
+`subject`, `branch` (null when detached) and the committed `files`. It never pushes and never rebases. It takes no
+write lock: Git's index lock keeps two commits apart, and the repo lock would make a commit wait behind another
+worktree's `wt sync`.
 
 Every `rk tasks` command reads, except `render`, which writes only the tasks block of the `[tasks].render` file (under
 the write lock, with its `Changed:` list as `changed`; `--check` writes nothing). Unattended mode changes nothing for
@@ -149,6 +161,9 @@ The same codes apply without `--json`, where the message goes to stderr.
 | `prune_failed` | `branches prune --apply`, when a deletion was refused | |
 | `bad_commit_header` | `check commits`, `check commit-msg` | |
 | `bad_pr_title` | `check pr-title` | |
+| `commit_msg_invalid` | `commit`: one per reason, before anything is staged | |
+| `nothing_staged` | `commit`, when no change is staged: the message lists the changed files | |
+| `message_unreadable`, `add_failed`, `commit_failed` | `commit`: the message file can't be read, a `--path` can't be staged, or `git commit` (or a hook) failed | |
 | `repo_failed` | `fleet doctor`, `fleet sync`, `fleet upgrade`: one per repo whose row is FAIL | |
 | `repo_exists`, `dest_not_empty` | `new` | pick another name or folder |
 | `uv_missing` | `new` (exit 3) | |

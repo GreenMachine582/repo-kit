@@ -78,6 +78,7 @@ same code:
 | `rk check commit-msg <file>` | Checks one message file. Run by the `commit-msg` hook | 1 to stop the commit |
 | `rk check pre-commit` | Checks the staged task file against the staged `[tasks].render` file. Run by the `pre-commit` hook | 1 to stop the commit |
 | `rk check pr-title <title> [--author <login>]` | Checks a title against `[checks].pr_title`. With `--author dependabot[bot]` any title passes | 1 if it breaks the rule |
+| `rk commit --message-file <file> [--path <p> ...]` | Checks the message with the same rule, stages each path, then commits the message byte for byte. `--message -` reads it from stdin. See [api.md](api.md#which-commands) | 1 if refused |
 
 ### The hooks
 
