@@ -5,8 +5,7 @@
 Open work only: a task leaves this list when it ships. Shipped work is in `CHANGELOG.md`. The sections below are
 generated from [tasks.toml](tasks.toml) (`rk tasks render`, see [docs/tasks.md](docs/tasks.md)): edit that file, not
 the block. Items are tagged **(you)** when only the repo owner can do them (admin rights, App installs, approvals) and
-**(lead)** when a Claude session can. The 1.0 track runs alongside Phases 2-4. Future items start only after Phase 4,
-unless pulled forward.
+**(lead)** when a Claude session can. Future items start only when pulled forward.
 
 <!-- >>> repo-kit: tasks -->
 ## 1.0: rk as the agent API, 0.6
@@ -14,7 +13,7 @@ unless pulled forward.
 rk becomes the machine-driven git/GitHub layer that Mission Control (MC) runs agents on. Each release has a "done when"
 line; the `rk/1` envelope, error codes, exit codes and `--json` on `wt *` and `fleet list` have shipped, and 0.5
 (`wt start --if-missing`, and a warning when setup leaves a dirty tree) is done: MC Phase 1 can drive
-`wt start/sync/done` with no text parsing. The 1.0 track runs alongside Phases 2-4.
+`wt start/sync/done` with no text parsing.
 
 Done when `rk fleet doctor` is all OK from the MC container.
 
@@ -24,18 +23,11 @@ Done when `rk fleet doctor` is all OK from the MC container.
 
 Done when every command MC calls has `--json` on the envelope.
 
-- [ ] **(you)** Release 0.8: wt publish, upgrade installs rk, REVIEW.md, wt done fix
 - [ ] **(lead)** rk commit: commit a message given as data, checked by the commit rule
-
-## 1.0: rk as the agent API, 1.0
-
-Done when the API is frozen and MC's own repos are managed by rk.
-
-- [ ] **(lead)** Phase 4 finished
 
 ## 🔭 Future
 
-Registered, not planned. Each is picked up on its own, after Phase 4, unless pulled forward.
+Registered, not planned. Each is picked up on its own, when pulled forward.
 
 - **(lead)** rk wt done finishes a branch whose head is in its base, even with a PR
 - **(lead)** use-local-gth extra: a managed scripts/use-local-gth.sh
