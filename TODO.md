@@ -25,16 +25,29 @@ Done when every command MC calls has `--json` on the envelope.
 
 - [ ] **(lead)** rk commit: commit a message given as data, checked by the commit rule
 
+## Trunk-only repos: the main-only profile
+
+For repos with one long-lived branch: HomeLab (whose `dev` is already gone) and homelab-cluster, then repo-kit itself.
+`main-only` is opt-in; dev-main stays the default. The profile ships in 0.9.0, and each repo switches after that.
+
+Done when HomeLab, homelab-cluster and repo-kit are on main-only, and `rk github diff` matches on each.
+
+- [ ] **(lead)** main-only profile, for a trunk-only flow
+- [ ] **(you)** Switch HomeLab to main-only (its dev is already gone)
+- [ ] **(you)** Adopt homelab-cluster on main-only
+- [ ] **(lead)** Move repo-kit itself to main-only
+- [ ] **(you)** Apply repo-kit's switch to main-only and delete dev
+
 ## 🔭 Future
 
 Registered, not planned. Each is picked up on its own, when pulled forward.
 
 - **(lead)** rk wt done finishes a branch whose head is in its base, even with a PR
+- **(lead)** Keep dev from being deleted by delete-on-merge via the admin bypass
 - **(lead)** use-local-gth extra: a managed scripts/use-local-gth.sh
 - **(lead)** More repo starters: web app, CLI, infra
 - **(lead)** Issue → task import (one-way)
 - **(lead)** Key validation in rk configure
-- **(lead)** main-only profile, for a trunk-only flow
 - **(lead)** Daily safety-net run of update-prs
 - **(lead)** Upgrade fan-out: gth-pr-bot opens rk upgrade PRs on a release
 - **(lead)** Private-branch rebase in wt sync

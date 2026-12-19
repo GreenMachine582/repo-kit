@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from repo_kit import __version__, output, unattended
+from repo_kit.config import PROFILES
 from repo_kit.errors import Problem, RkError
 
 NOT_IMPLEMENTED = 2
@@ -25,6 +26,12 @@ if TYPE_CHECKING:
     # Subscriptable only for the type checker, not at runtime.
     SubParsers = argparse._SubParsersAction[argparse.ArgumentParser]
 
+
+PROFILE_HELP = (
+    "the branch model for a new .repo-kit.toml: dev-main (PRs into dev, releases on main) or "
+    "main-only (one trunk, main; releases only with [release].enabled). Ignored when the file "
+    "exists"
+)
 
 JSON_FLAG = argparse.ArgumentParser(add_help=False)
 JSON_FLAG.add_argument(
@@ -941,7 +948,7 @@ def _add_setup_side(sub: SubParsers) -> None:
     install = sub.add_parser(
         "install", help="seed .repo-kit.toml, sync, add the plugin, create the base branch"
     )
-    install.add_argument("--profile", default="dev-main", choices=["dev-main"])
+    install.add_argument("--profile", default="dev-main", choices=PROFILES, help=PROFILE_HELP)
     install.add_argument(
         "--hooks", action="store_true", help="also install the commit-msg and pre-commit hooks"
     )
@@ -1015,7 +1022,7 @@ def _add_setup_side(sub: SubParsers) -> None:
     new.set_defaults(handler=_new)
 
     bootstrap = sub.add_parser("bootstrap", help="install + configure + doctor")
-    bootstrap.add_argument("--profile", default="dev-main", choices=["dev-main"])
+    bootstrap.add_argument("--profile", default="dev-main", choices=PROFILES, help=PROFILE_HELP)
     bootstrap.set_defaults(handler=_bootstrap)
 
     upgrade = sub.add_parser(

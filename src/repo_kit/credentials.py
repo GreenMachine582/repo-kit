@@ -88,9 +88,10 @@ def environment_branch(app: App, config: RepoConfig) -> str:
 
 
 def apps_for(config: RepoConfig) -> tuple[App, ...]:
-    """The Apps a repo uses: gth-pr-bot only with update-prs on; gth-release-bot always, since
-    every `dev-main` repo cuts releases."""
-    return tuple(app for app in APPS if app is not PR_BOT or config.update_prs.enabled)
+    """The Apps a repo uses: gth-pr-bot only with update-prs on, gth-release-bot only when the
+    repo cuts releases (every `dev-main` repo; a `main-only` one with `[release].enabled`)."""
+    wanted = {PR_BOT: config.update_prs.enabled, RELEASE_BOT: config.releases}
+    return tuple(app for app in APPS if wanted[app])
 
 
 @dataclass(frozen=True)

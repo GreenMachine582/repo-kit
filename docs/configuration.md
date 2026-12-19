@@ -15,7 +15,7 @@ that compare against it ([adoption.md](adoption.md#versioning)).
 
 ```toml
 version = "1.4.0"                 # the ONE pin; every generated caller uses it
-profile = "dev-main"              # the only profile for now (main-only is Future)
+profile = "dev-main"              # or "main-only": one trunk, `main` (see Profiles below)
 
 [project]
 name = "greentechhub-core"
@@ -31,12 +31,13 @@ pr_title = "not-conventional"     # or "conventional" (for squash-merge repos); 
 commit_header_max = 100
 
 [release]
+enabled = true                    # cut releases; unset = the profile's default (dev-main on, main-only off)
 app = "gth-release-bot"           # the only actor allowed to create v* tags; bypasses dev for the back-merge
 app_id = 5058502                  # that App's numeric ID, for the rulesets' bypass lists
 back_merge = true                 # merge main back into dev after a release (dev-main only)
 
 [rulesets]
-require_signatures = true         # signed commits on dev and main; false for a repo with no signing set up
+require_signatures = true         # signed commits on the long-lived branches; false for a repo with no signing set up
 
 [update_prs]
 enabled = true
@@ -74,14 +75,30 @@ gth_packages = ["greentechhub-core", "greentechhub-fastapi"]
 | `profile` | Templates (`templates/profiles/<profile>/`), the default base for `wt start`, rulesets and settings |
 | `[project]` | `release-please-config.json` (`release_type`, `name`, `extra_files`), the manifest |
 | `[checks]` | `pr-checks` and the required checks in the rulesets ([checks-and-release.md](checks-and-release.md)) |
-| `[release]` | `release.yml`, the tags ruleset |
-| `[rulesets]` | The dev and main rulesets: `require_signatures` adds the signed-commits rule ([rulesets.md](rulesets.md)), and `doctor` checks that git here signs |
+| `[release]` | Whether the repo releases (`enabled`): `release.yml`, the release-please files, the tags ruleset and gth-release-bot |
+| `[rulesets]` | The branch rulesets: `require_signatures` adds the signed-commits rule ([rulesets.md](rulesets.md)), and `doctor` checks that git here signs |
 | `[update_prs]` | `update-prs` ([pr-updates.md](pr-updates.md)) |
 | `[worktree]` | `wt start` (`setup`), `wt sync` (`check`), `wt done` (`env_dirs`) ([worktrees.md](worktrees.md)) |
 | `[tasks]` | `rk tasks` reads `file`, and `rk tasks render` writes the block in `render`. Spelling out the table also makes `pr-checks / tasks` a required check ([tasks.md](tasks.md)) |
 | `[plugin]` | The `next-task` and `open-pr` skills of the repo-kit plugin ([worktrees.md](worktrees.md)) |
 | `[extras]` | Opt-in templates. `use_local_gth` is accepted, but adds nothing until the `use-local-gth` extra is built (a Future item) |
 | `[overrides]` | Per-file ownership changes. A file set to `unmanaged` is left alone; `doctor` warns about each one |
+
+### Profiles
+
+The branch model. It is picked once, by `rk install --profile` (or by hand in `.repo-kit.toml`), and `dev-main` stays
+the default. Switching later is an edit and an `rk sync` ([adoption.md](adoption.md#switching-profile)).
+
+| | `dev-main` (default) | `main-only` |
+|---|---|---|
+| Long-lived branches | `dev` (default branch, PR base) and `main` (releases only) | `main` alone: the default branch, the base of every PR |
+| Releases | Always: a `dev` → `main` PR, then release-please on `main`, then a back-merge into `dev` | Off unless `[release].enabled = true`: then release-please on `main`, and no back-merge |
+| Rulesets | `repo-kit: dev`, `repo-kit: main`, `repo-kit: tags` | `repo-kit: main`, plus `repo-kit: tags` with releases |
+| Apps | gth-pr-bot (on `dev`), gth-release-bot (on `main`) | gth-pr-bot, plus gth-release-bot with releases, both on `main` |
+| For | Libraries and services that others pin by tag | Trunk-only repos, such as infrastructure (HomeLab, homelab-cluster) |
+
+`[release].enabled = false` with `dev-main` is an error (its `main` only takes releases), and so is
+`[release].back_merge = true` with `main-only` (there is no second branch).
 
 ### `[tasks]`
 

@@ -1,0 +1,10 @@
+# How `rk sync` treats each file in this layer. See docs/shared-files.md.
+# Each key is the path in the consumer repo. `source` is the template file here, when it differs.
+# A block file lists its blocks instead: name = template file, in the order they are appended.
+
+# The shared contributing rules for a trunk-only repo: one protected `main`. pull-requests.md and
+# chained-prs.md are the dev-main profile's, word for word (a unit test keeps them in step). With
+# `[release].enabled`, the extras/release layer adds the `releasing` block.
+[files."CONTRIBUTING.md"]
+mode = "block"
+blocks = { branches = "contributing/branches.md", pull-requests = "contributing/pull-requests.md", chained-prs = "contributing/chained-prs.md" }

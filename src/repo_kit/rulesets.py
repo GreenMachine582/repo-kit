@@ -1,4 +1,4 @@
-"""Build the `repo-kit: dev`, `repo-kit: main` and `repo-kit: tags` rulesets, and diff them.
+"""Build the `repo-kit: <branch>` and `repo-kit: tags` rulesets, and diff them.
 
 Built as Python dicts from the profile and config (never templated JSON), compared with the live
 rulesets read through `gh api`. `github_config.py` runs `rk github diff` and `apply`.
@@ -95,25 +95,31 @@ def _branch_ruleset(
 
 
 def build(config: RepoConfig) -> list[dict[str, Any]]:
-    """The rulesets the config describes, as API payloads (`dev-main`: dev, main, tags)."""
+    """The rulesets the config describes, as API payloads: one per long-lived branch, and `tags`
+    when the repo releases (`dev-main`: dev, main, tags; `main-only`: main, and tags if enabled)."""
     admin = _actor("RepositoryRole", ADMIN_ROLE, "pull_request")
     release_app = _actor("Integration", config.release.app_id, "always")
-    dev_bypass = [admin]
-    if config.release.back_merge:
-        dev_bypass.append(release_app)  # release.yml pushes the back-merge straight to dev
-    return [
-        _branch_ruleset(config, config.default_base, dev_bypass),
-        _branch_ruleset(config, config.release_branch, [admin]),
-        {
-            "name": f"{PREFIX}tags",
-            "target": "tag",
-            "enforcement": "active",
-            "conditions": {"ref_name": {"include": ["refs/tags/v*"], "exclude": []}},
-            # Only the release App creates v* tags. Nobody, not even admin, moves or deletes one.
-            "bypass_actors": [release_app],
-            "rules": [{"type": "deletion"}, {"type": "update"}, {"type": "creation"}],
-        },
-    ]
+    built = []
+    for branch in config.long_lived_branches:
+        bypass = [admin]
+        if config.back_merges and branch == config.default_base:
+            bypass.append(release_app)  # release.yml pushes the back-merge straight to dev
+        built.append(_branch_ruleset(config, branch, bypass))
+    if config.releases:
+        built.append(_tags_ruleset(release_app))
+    return built
+
+
+def _tags_ruleset(release_app: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "name": f"{PREFIX}tags",
+        "target": "tag",
+        "enforcement": "active",
+        "conditions": {"ref_name": {"include": ["refs/tags/v*"], "exclude": []}},
+        # Only the release App creates v* tags. Nobody, not even admin, moves or deletes one.
+        "bypass_actors": [release_app],
+        "rules": [{"type": "deletion"}, {"type": "update"}, {"type": "creation"}],
+    }
 
 
 # --- comparing -----------------------------------------------------------------------------
@@ -170,6 +176,9 @@ class State(StrEnum):
     MATCHES = "matches"
     DRIFTED = "drifted"
     MISSING = "missing"
+    # rk's (named `repo-kit: …`) but no longer built, such as `repo-kit: dev` after a switch to
+    # main-only: `apply` deletes it, after asking.
+    STALE = "stale"
 
 
 @dataclass(frozen=True)
@@ -215,8 +224,15 @@ def diff(config: RepoConfig, live: list[dict[str, Any]]) -> RulesetsDiff:
         )
         state = State.DRIFTED if changes else State.MATCHES
         results.append(RulesetDiff(ruleset["name"], state, changes))
-    others = tuple(sorted(str(n) for n in by_name if n not in ours))
+    unbuilt = sorted(str(n) for n in by_name if n not in ours)
+    results.extend(RulesetDiff(n, State.STALE) for n in unbuilt if is_ours(n))
+    others = tuple(n for n in unbuilt if not is_ours(n))
     return RulesetsDiff(tuple(results), others)
+
+
+def is_ours(name: str) -> bool:
+    """Whether a ruleset is rk's to manage: only rk names one `repo-kit: <branch or tags>`."""
+    return name.startswith(PREFIX) and len(name) > len(PREFIX)
 
 
 def render(result: RulesetsDiff) -> list[str]:
@@ -224,6 +240,9 @@ def render(result: RulesetsDiff) -> list[str]:
     for r in result.rulesets:
         if r.state is State.MISSING:
             lines.append(f"{r.name}: missing (would be created)")
+            continue
+        if r.state is State.STALE:
+            lines.append(f"{r.name}: stale, no longer built (would be deleted)")
             continue
         lines.append(f"{r.name}: {r.state}")
         for c in r.changes:

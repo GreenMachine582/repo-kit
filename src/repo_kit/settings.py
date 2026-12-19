@@ -18,7 +18,8 @@ NOT_VISIBLE = "(not visible: needs admin)"
 
 
 def build(config: RepoConfig) -> dict[str, Any]:
-    """The settings for the `dev-main` profile: what `PATCH /repos/{o}/{r}` takes, plus
+    """The settings for either profile (only the default branch differs): what
+    `PATCH /repos/{o}/{r}` takes, plus
     `immutable_releases`, which has its own endpoint (see `github.GhCliGitHub`)."""
     return {
         "default_branch": config.default_base,

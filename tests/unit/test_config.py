@@ -119,8 +119,10 @@ def test_wrong_types_are_errors(data):
 
 
 def test_unknown_profile_is_an_error():
-    with pytest.raises(ConfigError, match="unknown profile 'main-only'"):
-        parse_repo_config({"profile": "main-only"}, SRC)
+    with pytest.raises(
+        ConfigError, match=r"unknown profile 'trunk' \(known: dev-main, main-only\)"
+    ):
+        parse_repo_config({"profile": "trunk"}, SRC)
 
 
 def test_unknown_pr_title_rule_is_an_error():

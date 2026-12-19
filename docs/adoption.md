@@ -40,10 +40,15 @@ list is what to review and commit.
 4. **Plugin.** `.claude/settings.json` gains the `repo-kit` marketplace and plugin, only where missing: other keys,
    a marketplace source the repo chose and a plugin it turned off are kept.
 5. **Base branch.** If `origin` has `main` but no `dev`, `dev` is created from `main` with a plain push. Making it
-   the default branch is a repo setting, applied by `rk github apply` (Phase 1D).
+   the default branch is a repo setting, applied by `rk github apply` (Phase 1D). With `--profile main-only` nothing
+   is created: `main` must already be on origin.
 6. **Open PRs.** Every open PR that targets `main` from a branch other than `dev` is listed, and retargeted to
    `dev` only after a yes. It looks at the PRs as they are now, so a run that was declined can be finished by running
-   `install` again. With no terminal to ask on, nothing is retargeted.
+   `install` again. With no terminal to ask on, nothing is retargeted. With `main-only` this step is skipped: every
+   PR belongs on `main`.
+
+`--profile` picks the branch model for a new `.repo-kit.toml`: `dev-main` (the default) or `main-only`
+([configuration.md](configuration.md#profiles)). It is ignored when the file exists.
 
 `--hooks` also installs the `commit-msg` and `pre-commit` hooks
 ([checks-and-release.md](checks-and-release.md#the-hooks)). They're checked with the other steps before anything is
@@ -87,6 +92,48 @@ rk that did the upgrade.
    newer rk, an unknown layer means the release removed it, and the removal rules apply. Any run that rewrites the lock lists `wrote .repo-kit.lock` under `Changed:`.
 
 Running it again at the same pin prints "already at X.Y.Z" and changes nothing.
+
+## Switching profile
+
+Nothing switches a profile by itself: `.repo-kit.toml` is the repo's, so you edit `profile` (and `[release]`) by hand,
+on a branch, and the next `rk sync` or `rk upgrade` renders the new profile's files. From `dev-main` to `main-only`:
+
+1. **Audit first.** Look for anything that assumes `dev`: `@dev`, `refs/heads/dev` and `ref: dev` in workflows and
+   scripts, deployment or scheduled automation, and open PRs into `dev`. Retarget those PRs to `main`, and merge
+   `dev` into `main` if it holds anything unreleased.
+2. **The PR into `main`.** Set `profile = "main-only"`. Add `[release] enabled = true` only if the repo should keep
+   cutting releases, and drop any `back_merge` key. Then `rk sync` (or `rk upgrade X.Y.Z`, to move the pin too):
+   - the CONTRIBUTING blocks are re-rendered from main-only;
+   - without releases, the managed `release.yml` and `release-please-config.json` are deleted, the `releasing`
+     block is stripped, and the seeded `.release-please-manifest.json` stays as yours;
+   - with releases, the same files move to the `extras/release` layer, with no back-merge;
+   - a hand-edited file or block that main-only no longer has refuses the sync, with the reason, until you delete it
+     or restore it ([rules](shared-files.md#removed-and-renamed-templates)).
+3. **Owner, after it merges:**
+   - `rk github diff` shows the default branch moving to `main` and `repo-kit: dev` (and `repo-kit: tags`, without
+     releases) as stale; `rk github apply` makes the changes, then deletes the stale rulesets, after asking
+     ([rulesets.md](rulesets.md#commands)).
+   - `rk configure` moves gth-pr-bot's environment from `dev` to `main`.
+   - Delete `dev` on origin, and locally (`git branch -d dev`).
+
+### HomeLab
+
+On `dev-main` at 0.7.0, but `dev` is already gone from origin: PR #66 (`dev` → `main`) merged with delete-on-merge on,
+and the admin bypass let GitHub delete the branch. It has the release-please files and no tag yet. Follow
+[Switching profile](#switching-profile) with the 0.9.0 upgrade in the same PR (the first release with `main-only`):
+`[release] enabled = true` only if HomeLab should release. `apply` deletes `repo-kit: dev` (and `repo-kit: tags`
+without releases), and leaves the old `main: commit-style` ruleset, whose check `[checks].required` already lists.
+
+### homelab-cluster
+
+Not on rk: `main` only, no releases, its own `main` ruleset, and its own `commit-style` and `public-guard` checks.
+
+1. `rk bootstrap --profile main-only` in a checkout of `main`, after writing `.repo-kit.toml` with
+   `[checks].required = ["commit-style", "public-guard"]` and `pr_title = "conventional"` (its commit-style job
+   already demands a conventional title).
+2. Pin its unpinned actions (`actions/checkout@v7`, `actions/setup-python@v7`) by commit in the same PR, or
+   `pr-checks / zizmor` fails.
+3. After it merges: `rk github apply`, then delete the old `main` ruleset, which the diff lists as left alone.
 
 ## `doctor`
 
