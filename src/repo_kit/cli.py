@@ -28,9 +28,9 @@ if TYPE_CHECKING:
 
 
 PROFILE_HELP = (
-    "the branch model for a new .repo-kit.toml: dev-main (PRs into dev, releases on main) or "
-    "main-only (one trunk, main; releases only with [release].enabled). Ignored when the file "
-    "exists"
+    "the branch model for a new .repo-kit.toml: dev-main (PRs into dev, releases on main), "
+    "main-only (one trunk, main, with releases) or live (one trunk, main, which is what runs: no "
+    "releases). Ignored when the file exists"
 )
 
 JSON_FLAG = argparse.ArgumentParser(add_help=False)

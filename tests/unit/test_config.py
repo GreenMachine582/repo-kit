@@ -120,7 +120,7 @@ def test_wrong_types_are_errors(data):
 
 def test_unknown_profile_is_an_error():
     with pytest.raises(
-        ConfigError, match=r"unknown profile 'trunk' \(known: dev-main, main-only\)"
+        ConfigError, match=r"unknown profile 'trunk' \(known: dev-main, main-only, live\)"
     ):
         parse_repo_config({"profile": "trunk"}, SRC)
 

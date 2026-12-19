@@ -22,22 +22,28 @@ from repo_kit.errors import RkError
 REPO_CONFIG_NAME = ".repo-kit.toml"
 USER_CONFIG_ENV = "REPO_KIT_CONFIG"
 
-# The branch models rk builds. `dev-main` (the default): PRs into `dev`, releases on `main`, and a
-# back-merge. `main-only`: one trunk, `main`, which every PR targets; releases are opt-in.
-PROFILES = ("dev-main", "main-only")
+# The branch models rk builds (docs/configuration.md#profiles):
+# - `dev-main` (the default): PRs into `dev`, releases on `main`, and a back-merge.
+# - `main-only`: one trunk, `main`, which every PR targets; releases are cut on it.
+# - `live`: one trunk, `main`, which is what runs: a merge goes live, and nothing is released.
+PROFILES = ("dev-main", "main-only", "live")
 
 # The branch `wt start` comes off when `--from` isn't given, per profile.
-PROFILE_DEFAULT_BASE = {"dev-main": "dev", "main-only": "main"}
+PROFILE_DEFAULT_BASE = {"dev-main": "dev", "main-only": "main", "live": "main"}
 
 # The branch releases are cut from, per profile. In `dev-main` it only takes release PRs from the
-# default base; in `main-only` it is the default base.
-PROFILE_RELEASE_BRANCH = {"dev-main": "main", "main-only": "main"}
+# default base; in the trunk profiles it is the default base.
+PROFILE_RELEASE_BRANCH = {"dev-main": "main", "main-only": "main", "live": "main"}
 
 # Branches that only change through PRs, per profile: never a PR head that the bot updates.
-PROFILE_LONG_LIVED = {"dev-main": ("dev", "main"), "main-only": ("main",)}
+PROFILE_LONG_LIVED = {"dev-main": ("dev", "main"), "main-only": ("main",), "live": ("main",)}
 
-# Whether a profile cuts releases when `[release].enabled` isn't set.
-PROFILE_RELEASES = {"dev-main": True, "main-only": False}
+# Whether a profile cuts releases with release-please. The profile alone decides.
+PROFILE_RELEASES = {"dev-main": True, "main-only": True, "live": False}
+
+# Whether a PR must be up to date with its base before it merges (the ruleset's strict policy).
+# `live` needs it: what merges goes live, so it must have been tested against what is live.
+PROFILE_STRICT = {"dev-main": False, "main-only": False, "live": True}
 
 # `[checks].pr_title`: whether a PR title must not, or must, be a conventional commit.
 PR_TITLE_RULES = ("not-conventional", "conventional")
@@ -118,9 +124,16 @@ class ReleaseConfig:
     app: str = "gth-release-bot"
     # The App's numeric ID, for ruleset bypass lists: a private App can't be looked up by name.
     app_id: int = 5058502
-    # Cut releases with release-please. Unset: the profile's default (dev-main on, main-only off).
-    enabled: bool | None = None
     back_merge: bool = True
+
+
+@dataclass(frozen=True)
+class DeployConfig:
+    """`live` only: the GitHub environment a deploy workflow runs in, which only `main` may use."""
+
+    environment: str = ""
+    # Secrets that belong in that environment, never at repo level, where any branch reads them.
+    secrets: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -192,6 +205,7 @@ class RepoConfig:
     project: ProjectConfig = field(default_factory=ProjectConfig)
     checks: ChecksConfig = field(default_factory=ChecksConfig)
     release: ReleaseConfig = field(default_factory=ReleaseConfig)
+    deploy: DeployConfig = field(default_factory=DeployConfig)
     rulesets: RulesetsConfig = field(default_factory=RulesetsConfig)
     update_prs: UpdatePrsConfig = field(default_factory=UpdatePrsConfig)
     worktree: WorktreeConfig = field(default_factory=WorktreeConfig)
@@ -217,13 +231,17 @@ class RepoConfig:
 
     @property
     def releases(self) -> bool:
-        """Whether this repo cuts releases: `[release].enabled`, or the profile's default."""
-        enabled = self.release.enabled
-        return PROFILE_RELEASES[self.profile] if enabled is None else enabled
+        """Whether this repo cuts releases with release-please: the profile decides."""
+        return PROFILE_RELEASES[self.profile]
+
+    @property
+    def strict_checks(self) -> bool:
+        """Whether a PR must be up to date with its base before it merges."""
+        return PROFILE_STRICT[self.profile]
 
     @property
     def back_merges(self) -> bool:
-        """Whether a release is merged back into the default base: only with releases on, a
+        """Whether a release is merged back into the default base: only with releases, a
         separate release branch (`dev-main`), and `[release].back_merge` on."""
         return (
             self.releases and self.default_base != self.release_branch and self.release.back_merge
@@ -409,19 +427,38 @@ def _check_extra_file(entry: ExtraFile, source: Path) -> None:
         raise ConfigError(f'{where} needs a `jsonpath` to the version, such as "$.version"')
 
 
-def _check_release(config: RepoConfig, table: Any, source: Path) -> None:
-    """`[release]` against the profile: `dev-main` always releases (its `main` only takes release
-    PRs), and `main-only` has no second branch to merge a release back into."""
-    if config.profile == "dev-main" and config.release.enabled is False:
-        raise ConfigError(
-            f"{source}: `release.enabled = false` doesn't fit the dev-main profile, whose `main` "
-            'only takes releases. For a repo without releases, use `profile = "main-only"`'
-        )
-    if config.profile == "main-only" and isinstance(table, dict) and table.get("back_merge"):
+def _check_profile_keys(config: RepoConfig, data: dict[str, Any], source: Path) -> None:
+    """Keys that don't fit the profile: no setting may contradict what the profile decides."""
+    release = data.get("release", {})
+    tasks = data.get("tasks", {})
+    if config.profile == "live":
+        if release:
+            raise ConfigError(
+                f"{source}: `[release]` doesn't apply to the live profile, which cuts no releases: "
+                "a merge to `main` is what goes live. Delete the table, or use "
+                '`profile = "main-only"` to release from `main`'
+            )
+        if isinstance(tasks, dict) and "release_every" in tasks:
+            raise ConfigError(
+                f"{source}: `tasks.release_every` doesn't apply to the live profile, which cuts no "
+                "releases: delete it"
+            )
+    elif config.profile == "main-only" and isinstance(release, dict) and release.get("back_merge"):
         raise ConfigError(
             f"{source}: `release.back_merge` doesn't apply to the main-only profile: releases are "
             "cut on `main`, the one branch, so there is nothing to merge them back into"
         )
+    deploy = config.deploy
+    if "deploy" in data and config.profile != "live":
+        raise ConfigError(
+            f"{source}: `[deploy]` only applies to the live profile, where a merge to `main` goes "
+            "live"
+        )
+    if deploy.secrets and not deploy.environment.strip():
+        raise ConfigError(f"{source}: `deploy.secrets` needs `deploy.environment` to keep them in")
+    for name in deploy.secrets:
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
+            raise ConfigError(f"{source}: `deploy.secrets` entry {name!r} isn't a secret name")
 
 
 def parse_repo_config(data: dict[str, Any], source: Path) -> RepoConfig:
@@ -429,7 +466,7 @@ def parse_repo_config(data: dict[str, Any], source: Path) -> RepoConfig:
     if config.profile not in PROFILES:
         known = ", ".join(PROFILES)
         raise ConfigError(f"{source}: unknown profile {config.profile!r} (known: {known})")
-    _check_release(config, data.get("release", {}), source)
+    _check_profile_keys(config, data, source)
     if config.checks.pr_title not in PR_TITLE_RULES:
         known = ", ".join(f'"{rule}"' for rule in PR_TITLE_RULES)
         raise ConfigError(f"{source}: `checks.pr_title` must be one of {known}")

@@ -89,9 +89,30 @@ def environment_branch(app: App, config: RepoConfig) -> str:
 
 def apps_for(config: RepoConfig) -> tuple[App, ...]:
     """The Apps a repo uses: gth-pr-bot only with update-prs on, gth-release-bot only when the
-    repo cuts releases (every `dev-main` repo; a `main-only` one with `[release].enabled`)."""
+    repo cuts releases (`dev-main` and `main-only`, never `live`)."""
     wanted = {PR_BOT: config.update_prs.enabled, RELEASE_BOT: config.releases}
     return tuple(app for app in APPS if wanted[app])
+
+
+def deploy_secret_problems(
+    config: RepoConfig, env_secrets: set[str], repo_secrets: set[str]
+) -> list[str]:
+    """What's wrong with `[deploy].secrets`: each one at repo level, where any pushed branch can
+    read it, or missing from the deploy environment. rk never moves a value, since it can't read
+    one: each problem names the `gh` commands that do."""
+    env = config.deploy.environment
+    problems = []
+    for name in config.deploy.secrets:
+        if name in repo_secrets:
+            problems.append(
+                f"{name} is a repo-level secret, which any pushed branch can read: "
+                f"`gh secret set {name} --env {env}`, then `gh secret delete {name}`"
+            )
+        elif name not in env_secrets:
+            problems.append(
+                f"{name} isn't in environment {env}: `gh secret set {name} --env {env}`"
+            )
+    return problems
 
 
 @dataclass(frozen=True)

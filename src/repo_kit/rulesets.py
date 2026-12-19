@@ -72,7 +72,9 @@ def _branch_ruleset(
         {
             "type": "required_status_checks",
             "parameters": {
-                "strict_required_status_checks_policy": False,
+                # live: a PR must be up to date with `main` before it merges, since merging is
+                # what goes live. update-prs keeps ready PRs current, so nobody does it by hand.
+                "strict_required_status_checks_policy": config.strict_checks,
                 "do_not_enforce_on_create": False,
                 "required_status_checks": [
                     {"context": name, "integration_id": ACTIONS_APP_ID} for name in required
@@ -96,7 +98,8 @@ def _branch_ruleset(
 
 def build(config: RepoConfig) -> list[dict[str, Any]]:
     """The rulesets the config describes, as API payloads: one per long-lived branch, and `tags`
-    when the repo releases (`dev-main`: dev, main, tags; `main-only`: main, and tags if enabled)."""
+    when the repo releases (`dev-main`: dev, main, tags; `main-only`: main, tags; `live`: a strict
+    main alone)."""
     admin = _actor("RepositoryRole", ADMIN_ROLE, "pull_request")
     release_app = _actor("Integration", config.release.app_id, "always")
     built = []

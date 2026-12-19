@@ -8,8 +8,8 @@ into the repo, and records each one in **`.repo-kit.lock`** (committed).
 ```
 templates/common/                 every repo: callers, .gitignore block, the seeded REVIEW.md
 templates/profiles/dev-main/      dev + main, back-merge, the release files, the CONTRIBUTING blocks
-templates/profiles/main-only/     one trunk, main: the CONTRIBUTING blocks, no release files
-templates/extras/release/         main-only with [release].enabled: release.yml, release-please, a releasing block
+templates/profiles/main-only/     one trunk, main: the release files (no back-merge), the CONTRIBUTING blocks
+templates/profiles/live/          one trunk, main, which is what runs: no release files, the CONTRIBUTING blocks
 templates/extras/use-local-gth/   opt-in per repo (Future: no templates yet)
 templates/extras/tasks/           repos whose .repo-kit.toml has a [tasks] table: the seeded tasks.toml
 ```
@@ -52,17 +52,17 @@ in a template must therefore be upper case, or written `$name`.
 | `${project_name}` | `[project].name`, else the repo name |
 | `${release_type}` | `[project].release_type` |
 | `${current_version}` | The version in `pyproject.toml` or `package.json`, else `0.0.0`. Read from the repo by `rk sync`, for the seeded release manifest only |
-| `${default_base}` | The profile's default branch (`dev`; `main` in main-only) |
+| `${default_base}` | The profile's default branch (`dev`; `main` in main-only and live) |
 | `${release_branch}` | The profile's release branch (`main`) |
 | `${back_merge_into}` | `${default_base}` when the repo merges releases back (dev-main with `[release].back_merge`), else empty |
 | `${conflict_label}` | `[update_prs].conflict_label`, as a quoted JSON string so any label is valid YAML (`"needs-merge"`) |
 | `${commit_header_max}` | `[checks].commit_header_max` |
-| `${pr_title_rule}` | The PR-title paragraph for `[checks].pr_title`, one of two fixed texts built in code (`files.PR_TITLE_TEXT`) |
+| `${pr_title_rule}` | The PR-title paragraph for `[checks].pr_title`, a fixed text built in code (`files.pr_title_text`). `live` gets a wording with no release-please or changelog in it |
 | `${owner}`, `${repo}` | From `origin` |
 
 Anything conditional is a profile directory, an extras layer or built in code. A file two layers need word for word
-(main-only's `pull-requests` and `chained-prs` blocks, and the release files in `extras/release`) is copied, and a
-unit test fails if the copies differ from dev-main's.
+(main-only's `pull-requests` and `chained-prs` blocks and its release files, and live's `chained-prs`) is copied,
+and a unit test fails if the copies differ from dev-main's.
 
 ## REVIEW.md
 
@@ -95,11 +95,13 @@ branch names), `pull-requests` (drafts, commits, PR titles, updating a PR), `cha
 without them gets all four appended in that order; after that they can be moved around the file. Everything outside
 the markers (an intro, local setup, repo-specific rules) is the repo's own.
 
-The main-only profile owns `branches` (its own text: one protected `main`), `pull-requests` and `chained-prs`.
-`releasing` comes from `extras/release`, only with `[release].enabled = true`.
+The main-only profile owns `branches` (its own text: one protected `main`), `pull-requests`, `chained-prs` and
+`releasing`. The live profile owns `branches` (`main` is what runs, and a PR must be up to date with it),
+`pull-requests` (its own text: no changelog), `chained-prs` and `going-live` (a merge is the deploy approval, and a
+rollback is a revert PR), and no `releasing`.
 
-A recorded block whose template is gone, while the file itself is still a template (a profile switch, or releases
-turned off), is stripped like a removed block below: if it still matches the lock, with its markers; if it was edited
+A recorded block whose template is gone, while the file itself is still a template (a profile switch, such as
+`releasing` after a switch to live), is stripped like a removed block below: if it still matches the lock, with its markers; if it was edited
 by hand, the sync is refused until you delete it or restore it.
 
 A file (or block) that isn't in the lock yet is taken over if it already matches the render, and refused with the diff

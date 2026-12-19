@@ -154,7 +154,8 @@ The same codes apply without `--json`, where the message goes to stderr.
 | `task_not_ready` | `wt start --task`, when the task's derived state isn't `ready` (the message names it) |
 | `usage` | `wt start`, from the library, when a branch and a task are both given or neither. On the command line it is a usage error (exit 2) |
 | `shipped_not_marked`, `path_missing`, `depends_on_dropped`, `stale_task`, `idle_claim`, `prune_after_release` | `tasks *`, as warnings in `result.warnings`, never in `errors` |
-| `release_due` | `tasks check` only, as a warning in `result.warnings` |
+| `prune_after_merge` | `tasks *`, in a `live` repo instead of `prune_after_release`: a done or dropped task whose status commit is on `main`. A warning, like the row above |
+| `release_due` | `tasks check` only, as a warning in `result.warnings`. Never in a `live` repo |
 | `doctor_failed` | `doctor`, `status`: one per failed check | |
 | `out_of_sync`, `not_ref_pinned` | `sync --check` | |
 | `github_differs` | `github diff` | |

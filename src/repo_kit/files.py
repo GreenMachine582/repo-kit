@@ -94,6 +94,23 @@ PR_TITLE_TEXT = {
     ),
 }
 
+# The same rule, worded for a profile that cuts no releases (live), which has no changelog.
+PR_TITLE_TEXT_NO_RELEASES = {
+    **PR_TITLE_TEXT,
+    "not-conventional": (
+        "PR titles are **not** Conventional Commits: write a plain sentence, such as "
+        "`Add the backup job`. The merge commit carries the title, so a plain sentence keeps one "
+        "conventional line per change in the history of what went live. GitHub suggests a "
+        "one-commit PR's subject as its title, so rewrite it."
+    ),
+}
+
+
+def pr_title_text(config: RepoConfig) -> str:
+    """The PR-title paragraph for the repo's `[checks].pr_title` and profile."""
+    table = PR_TITLE_TEXT if config.releases else PR_TITLE_TEXT_NO_RELEASES
+    return table[config.checks.pr_title]
+
 
 def extra_files_json(config: RepoConfig) -> str:
     """The `extra-files` key of the release-please package, as JSON text that continues the line
@@ -134,7 +151,7 @@ def template_variables(
         "ref": ref_sha or f"v{config.version}",
         "ref_note": f" # v{config.version}" if ref_sha else "",
         "commit_header_max": str(config.checks.commit_header_max),
-        "pr_title_rule": PR_TITLE_TEXT[config.checks.pr_title],
+        "pr_title_rule": pr_title_text(config),
         "version": config.version,
         "profile": config.profile,
         "project_name": config.project.name or repo,
@@ -284,11 +301,8 @@ def _load_blocks(
 
 
 def layers_for(config: RepoConfig) -> list[str]:
+    # Each profile carries its own release files (or, for live, none).
     layers = ["common", f"profiles/{config.profile}"]
-    # dev-main always releases and carries its release files itself; main-only takes them from
-    # this layer, only when `[release].enabled` turns releases on.
-    if config.releases and config.default_base == config.release_branch:
-        layers.append("extras/release")
     if config.extras.use_local_gth:
         layers.append("extras/use-local-gth")
     if config.tasks_set:
