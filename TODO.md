@@ -27,7 +27,6 @@ dev-main stays the default. Both ship in 0.9.0, and each repo switches after tha
 
 Done when HomeLab and homelab-cluster are on live, repo-kit is on main-only, and `rk github diff` matches on each.
 
-- [ ] **(lead)** live profile, for repos whose main is what runs
 - [ ] **(you)** Switch HomeLab to live (its dev is already gone)
 - [ ] **(you)** Adopt homelab-cluster on live
 - [ ] **(lead)** Move repo-kit itself to main-only

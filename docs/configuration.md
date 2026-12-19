@@ -96,7 +96,7 @@ the default. Switching later is an edit and an `rk sync` ([adoption.md](adoption
 | | `dev-main` (default) | `main-only` | `live` |
 |---|---|---|---|
 | Long-lived branches | `dev` (default branch, PR base) and `main` (releases only) | `main` alone: the default branch, the base of every PR | `main` alone, and it is what runs |
-| Releases | A `dev` → `main` PR, then release-please on `main`, then a back-merge into `dev` | release-please on `main`, and no back-merge | None: a merge to `main` is what goes live. No tags, changelog or release files |
+| Releases | A `dev` → `main` PR, then release-please on `main`, then a back-merge into `dev` | release-please on `main`, and no back-merge | None: a merge to `main` is what goes live. No release files, changelog or managed tags; a hand tag can mark a known-good commit |
 | Merging | Checks pass | Checks pass | Checks pass **and** the PR is up to date with `main` (strict) |
 | Rulesets | `repo-kit: dev`, `repo-kit: main`, `repo-kit: tags` | `repo-kit: main`, `repo-kit: tags` | `repo-kit: main` (strict) |
 | Apps | gth-pr-bot (on `dev`), gth-release-bot (on `main`) | Both, on `main` | gth-pr-bot, on `main` |

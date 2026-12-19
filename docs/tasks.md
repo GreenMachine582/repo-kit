@@ -158,7 +158,7 @@ Two warnings use them, each with a `[tasks]` setting ([configuration.md](configu
 tag reachable from `HEAD` (`git describe --tags`), and that no open or blocked task depends on. With no tags it never
 fires.
 
-In a `live` repo, which has no tags, `prune_after_merge` takes its place: the same task, once its `status` commit is
+In a `live` repo, which cuts no releases (a hand tag changes nothing here), `prune_after_merge` takes its place: the same task, once its `status` commit is
 on `main` (`origin/main` as last fetched, else the local `main`; nothing is fetched). A task marked done on a branch
 whose PR hasn't merged doesn't warn yet. The two codes never change meaning, so a reader of `--json` can tell them
 apart.
