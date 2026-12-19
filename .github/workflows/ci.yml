@@ -5,21 +5,21 @@ name: CI
 
 on:
   push:
-    branches: [dev, main]
+    branches: [main]
   pull_request:
 
 permissions:
   contents: read
 
 # A newer push to the same PR (often update-prs merging in its base) makes the older run moot,
-# so cancel it. Each push to dev or main keeps its own run.
+# so cancel it. Each push to main keeps its own run.
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # A Dependabot github-actions PR only moves pins in .github/workflows/, so actionlint and pr-checks (which runs
 # zizmor) are what it needs. test (ubuntu-latest), test (container) and plugin skip it by `if` (a skipped job reports
-# success, so the required checks still pass), and the full suite runs on the push to dev after it merges.
+# success, so the required checks still pass), and the full suite runs on the push to main after it merges.
 jobs:
   test-ubuntu:
     name: test (ubuntu-latest)
@@ -41,12 +41,11 @@ jobs:
 
   # Windows is the slow runner, and sessions here already run the full suite on Windows before each commit
   # (CLAUDE.md). So it runs on release candidates and after each merge, not on every feature PR. A release candidate
-  # is told by its head branch, not its base, so it holds under either profile: release-please's own PR
-  # (`release-please--…`) and, while repo-kit is on dev-main, the dev-to-main PR (head `dev`). A feature PR into main
-  # never matches. A job skipped by `if` reports success, so the check stays required without blocking feature PRs.
+  # is release-please's own PR, told by its head branch (`release-please--…`), never by its base: on main-only every
+  # PR's base is main, so a feature PR never matches. A job skipped by `if` reports success, so the check stays required without blocking feature PRs.
   test-windows:
     name: test (windows-latest)
-    if: github.event_name == 'push' || startsWith(github.head_ref, 'release-please--') || github.head_ref == 'dev'
+    if: github.event_name == 'push' || startsWith(github.head_ref, 'release-please--')
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -65,7 +64,7 @@ jobs:
   # a required check.
   test-starters:
     name: test (starters)
-    if: github.event_name == 'push' || startsWith(github.head_ref, 'release-please--') || github.head_ref == 'dev'
+    if: github.event_name == 'push' || startsWith(github.head_ref, 'release-please--')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

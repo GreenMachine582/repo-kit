@@ -2,7 +2,7 @@
 # repo-kit runs on its own tooling. Every key and its default: docs/configuration.md
 
 version = "0.9.0"                 # the repo-kit release whose files this repo holds: rk upgrade moves it
-profile = "dev-main"
+profile = "main-only"
 
 [project]
 name = "repo-kit"
