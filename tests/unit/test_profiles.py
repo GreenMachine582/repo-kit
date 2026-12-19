@@ -132,6 +132,7 @@ def test_live_has_no_release_files_and_says_how_to_go_live():
     assert names == ["branches", "pull-requests", "chained-prs", "going-live"]
     text = (TEMPLATES / "profiles/live/contributing/going-live.md").read_text(encoding="utf-8")
     assert "revert PR" in text
+    assert "git tag -a" in text
     prs = (TEMPLATES / "profiles/live/contributing/pull-requests.md").read_text(encoding="utf-8")
     assert "changelog" not in prs.lower()
     assert "release-please" not in prs
