@@ -40,11 +40,13 @@ jobs:
       - run: pytest --cov
 
   # Windows is the slow runner, and sessions here already run the full suite on Windows before each commit
-  # (CLAUDE.md). So it runs on release PRs (into main) and after each merge to dev, not on every PR into dev. A job
-  # skipped by `if` reports success, so the check stays required on both rulesets without blocking PRs into dev.
+  # (CLAUDE.md). So it runs on release candidates and after each merge, not on every feature PR. A release candidate
+  # is told by its head branch, not its base, so it holds under either profile: release-please's own PR
+  # (`release-please--…`) and, while repo-kit is on dev-main, the dev-to-main PR (head `dev`). A feature PR into main
+  # never matches. A job skipped by `if` reports success, so the check stays required without blocking feature PRs.
   test-windows:
     name: test (windows-latest)
-    if: github.event_name == 'push' || github.base_ref == 'main'
+    if: github.event_name == 'push' || startsWith(github.head_ref, 'release-please--') || github.head_ref == 'dev'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -58,12 +60,12 @@ jobs:
       - run: mypy
       - run: pytest
 
-  # A broken starter must not ship: PRs into main (the dev-to-main PR and release PRs) and each merge to dev also run
-  # each starter's own checks (uv sync, ruff, mypy, pytest), which needs uv and the network. The same gate as the
-  # Windows job; skipped elsewhere, and not a required check.
+  # A broken starter must not ship: release candidates and each merge also run each starter's own checks (uv sync,
+  # ruff, mypy, pytest), which needs uv and the network. The same gate as the Windows job; skipped elsewhere, and not
+  # a required check.
   test-starters:
     name: test (starters)
-    if: github.event_name == 'push' || github.base_ref == 'main'
+    if: github.event_name == 'push' || startsWith(github.head_ref, 'release-please--') || github.head_ref == 'dev'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
