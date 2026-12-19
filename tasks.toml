@@ -151,7 +151,7 @@ owner = "lead"
 depends_on = ["main-only-profile"]
 summary = """
 After 0.9.0 ships and repo-kit is upgraded to it (its CI runs the pinned engine, and 0.8.0 doesn't know main-only).
-One PR: `.repo-kit.toml` to main-only with `[release] enabled = true`, release-self.yml without the back-merge,
+One PR: `.repo-kit.toml` to main-only (which always releases), release-self.yml without the back-merge,
 ci.yml's push branches, CLAUDE.md (PRs into main, `rk check commits origin/main..HEAD`), and the docs and skills that
 say `dev`. Then the owner's steps in apply-repo-kit-main-only.
 """

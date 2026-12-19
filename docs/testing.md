@@ -158,6 +158,6 @@ the chains #100 → #103 and #101 → #105 merged. The 0.7.0 changelog has no me
 
 ruff (lint and format), mypy (strict, on `src/`), `actionlint`, `zizmor` (a security audit of the workflows, run by `pr-checks / zizmor`) and
 `claude plugin validate`. Worktree and sync scenarios run on Linux for every PR. Windows, the slow runner, runs them
-on release PRs into `main` and after each merge to `dev`: on a PR into `dev` its job is skipped, which counts as
+on release-please's release PRs and after each merge to `main`: on a feature PR its job is skipped, which counts as
 passing, and the full suite on a Windows machine before each commit stands in for it. Third-party actions are
 pinned to a full commit SHA, and Dependabot moves the pins.

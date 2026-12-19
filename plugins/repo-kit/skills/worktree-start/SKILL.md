@@ -26,7 +26,7 @@ rk wt start <type/description>
 Options:
 
 - `--from <branch>`: branch off another feature branch, to build a chain of PRs. Without it, the branch comes off the
-  profile's default base (`dev`). `rk` records the base, and `wt sync` and `wt done` use it.
+  profile's default base (`dev` on dev-main, `main` on main-only and live). `rk` records the base, and `wt sync` and `wt done` use it.
 - `--link <pkg>=<branch>`: use a local worktree of a GTH package instead of its pin. Repeatable.
 - `--no-setup`: skip `[worktree].setup` (the venv and install). Only when asked.
 

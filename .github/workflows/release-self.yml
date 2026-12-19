@@ -18,6 +18,6 @@ jobs:
     with:
       client-id: ${{ vars.GTH_RELEASE_BOT_CLIENT_ID }}
       target-branch: main
-      back-merge-into: dev
+      back-merge-into: ""
     secrets:
       RELEASE_BOT_PRIVATE_KEY: ${{ secrets.GTH_RELEASE_BOT_PRIVATE_KEY }}
