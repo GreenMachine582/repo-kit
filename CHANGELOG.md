@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.9.0](https://github.com/GreenMachine582/repo-kit/compare/v0.8.0...v0.9.0) (2026-12-19)
+
+
+### Features
+
+* **commit:** add rk commit, which commits a message given as data ([8377f3e](https://github.com/GreenMachine582/repo-kit/commit/8377f3e9fe275019dc7f10705e54ce13e338178b))
+* **profiles:** add the live profile, for repos whose main is what runs ([1e79f1f](https://github.com/GreenMachine582/repo-kit/commit/1e79f1f149d4c220fa60e7254716891ed6da66c3))
+* **profiles:** add the main-only profile, with opt-in releases and stale ruleset deletion ([6c2bee3](https://github.com/GreenMachine582/repo-kit/commit/6c2bee3128faa9885429461e00d0c6bb53b6de66))
+
+
+### Bug Fixes
+
+* **config:** reject an unknown project.release_type ([4fa9a1d](https://github.com/GreenMachine582/repo-kit/commit/4fa9a1d92fa6a0327cbcd4b23a06668dd93e3417))
+
 ## [0.8.0](https://github.com/GreenMachine582/repo-kit/compare/v0.7.0...v0.8.0) (2026-12-18)
 
 
