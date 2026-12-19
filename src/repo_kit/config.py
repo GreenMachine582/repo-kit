@@ -55,6 +55,16 @@ _SLUG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$")
 # `x-release-please-version` markers in the file instead.
 EXTRA_FILE_TYPES = ("generic", "json", "toml", "yaml")
 
+# `[project].release_type`: release-please's release types, the keys of `releasers` in its
+# src/factory.ts. A typo here would only fail in the release workflow, after a merge.
+RELEASE_TYPES = (
+    "bazel", "dart", "dotnet-yoshi", "elixir", "expo", "go", "go-librarian", "go-yoshi", "helm",
+    "java", "java-backport", "java-bom", "java-lts", "java-yoshi", "java-yoshi-mono-repo",
+    "krm-blueprint", "maven", "node", "node-librarian", "ocaml", "php", "php-librarian",
+    "php-yoshi", "python", "python-librarian", "r", "ruby", "ruby-librarian", "ruby-yoshi",
+    "rust", "salesforce", "sfdx", "simple", "terraform-module",
+)  # fmt: skip
+
 # Folder names of sync clients that break venvs and Git internals.
 _SYNCED_PREFIXES = ("onedrive", "dropbox", "icloud")
 
@@ -470,6 +480,11 @@ def parse_repo_config(data: dict[str, Any], source: Path) -> RepoConfig:
     if config.checks.pr_title not in PR_TITLE_RULES:
         known = ", ".join(f'"{rule}"' for rule in PR_TITLE_RULES)
         raise ConfigError(f"{source}: `checks.pr_title` must be one of {known}")
+    if config.project.release_type not in RELEASE_TYPES:
+        raise ConfigError(
+            f"{source}: `project.release_type` {config.project.release_type!r} isn't a "
+            'release-please release type, such as "python", "node" or "simple"'
+        )
     for extra in config.project.extra_files:
         _check_extra_file(extra, source)
     for entry in config.worktree.env_dirs:

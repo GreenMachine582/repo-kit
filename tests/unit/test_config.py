@@ -125,6 +125,18 @@ def test_unknown_profile_is_an_error():
         parse_repo_config({"profile": "trunk"}, SRC)
 
 
+@pytest.mark.parametrize("release_type", ["python", "simple", "terraform-module"])
+def test_known_release_types_parse(release_type):
+    config = parse_repo_config({"project": {"release_type": release_type}}, SRC)
+    assert config.project.release_type == release_type
+
+
+@pytest.mark.parametrize("release_type", ["pyhton", "Python", "", "generic"])
+def test_unknown_release_type_is_an_error(release_type):
+    with pytest.raises(ConfigError, match="`project.release_type` .* isn't a release-please"):
+        parse_repo_config({"project": {"release_type": release_type}}, SRC)
+
+
 def test_unknown_pr_title_rule_is_an_error():
     with pytest.raises(ConfigError, match="`checks.pr_title` must be one of"):
         parse_repo_config({"checks": {"pr_title": "squash"}}, SRC)
