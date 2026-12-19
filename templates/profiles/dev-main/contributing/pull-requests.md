@@ -8,7 +8,7 @@
 
 ### Commits
 
-PRs are merged with a merge commit, so every commit lands on `dev` as written and release-please reads each one.
+PRs are merged with a merge commit, so every commit lands on `${default_base}` as written and release-please reads each one.
 **Every commit** must be a [Conventional Commit](https://www.conventionalcommits.org), with a first line of at most
 ${commit_header_max} characters and a body that explains why. Merge commits are skipped by the `commits` check. `rk install --hooks` runs the same check on each
 commit, before it's made.

@@ -143,7 +143,7 @@ def template_variables(
         "default_base": config.default_base,
         "release_branch": config.release_branch,
         # Where `release.yml` merges a release back to; empty turns the back-merge off.
-        "back_merge_into": config.default_base if config.release.back_merge else "",
+        "back_merge_into": config.default_base if config.back_merges else "",
         # Quoted as JSON, which YAML reads as a double-quoted string, so any label name is safe.
         "conflict_label": json.dumps(config.update_prs.conflict_label),
         "owner": owner,
@@ -285,6 +285,10 @@ def _load_blocks(
 
 def layers_for(config: RepoConfig) -> list[str]:
     layers = ["common", f"profiles/{config.profile}"]
+    # dev-main always releases and carries its release files itself; main-only takes them from
+    # this layer, only when `[release].enabled` turns releases on.
+    if config.releases and config.default_base == config.release_branch:
+        layers.append("extras/release")
     if config.extras.use_local_gth:
         layers.append("extras/use-local-gth")
     if config.tasks_set:
@@ -508,7 +512,6 @@ def _plan_blocks(
     """One plan for a file's blocks: refused if any block is, else every block in one write."""
     old_blocks = entry.get("blocks") if entry else None
     recorded: dict[str, Any] = old_blocks if isinstance(old_blocks, dict) else {}
-    # A recorded block whose template has gone is left alone, in the file and in the lock.
     new_blocks: dict[str, Any] = dict(recorded)
     text = current or ""
     touched: list[str] = []
@@ -516,6 +519,26 @@ def _plan_blocks(
     update_diffs: list[str] = []
     refuse_diffs: list[str] = []
     adopted = False
+
+    # A recorded block whose template has gone (a profile switch, or a layer turned off) is
+    # stripped when unedited, like a removed managed file; an edited one is refused and kept.
+    wanted_names = {block.name for block in template.blocks}
+    for name in sorted(set(recorded) - wanted_names):
+        span = find_block(text, template.path, name)
+        if span is None:
+            del new_blocks[name]
+            continue
+        old = recorded[name]
+        sha = old.get("sha256") if isinstance(old, dict) else None
+        if not force and digest(block_inner(text, span)) != sha:
+            refused.append(
+                f"{name} block is no longer a template, but was edited by hand: delete it or "
+                "restore it, then re-run"
+            )
+            continue
+        text = _strip_block(text, template.path, name)
+        del new_blocks[name]
+        touched.append(f"{name} block removed")
 
     for block in template.blocks:
         wanted = bodies[block.name]

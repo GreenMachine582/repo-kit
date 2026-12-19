@@ -307,6 +307,10 @@ class RepoSetup(Protocol):
 
     def update_ruleset(self, ruleset_id: int, payload: dict[str, Any]) -> None: ...
 
+    def delete_ruleset(self, ruleset_id: int) -> None:
+        """Only for a stale `repo-kit: …` ruleset, after `rk github apply` has asked."""
+        ...
+
     def repo_settings(self) -> dict[str, Any]:
         """`GET /repos/{o}/{r}`: some settings are only there for an admin."""
         ...
@@ -621,6 +625,9 @@ class GhCliGitHub:
 
     def update_ruleset(self, ruleset_id: int, payload: dict[str, Any]) -> None:
         self._send("PUT", f"{self._repo}/rulesets/{ruleset_id}", payload)
+
+    def delete_ruleset(self, ruleset_id: int) -> None:
+        self._api("-X", "DELETE", f"{self._repo}/rulesets/{ruleset_id}")
 
     def repo_settings(self) -> dict[str, Any]:
         data = self._api(self._repo)

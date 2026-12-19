@@ -68,7 +68,9 @@ repo-kit/
 ├── src/repo_kit/                 # see the module table
 ├── templates/
 │   ├── common/                   # every repo: callers, .gitignore block
-│   ├── profiles/dev-main/        # dev + main, back-merge, the CONTRIBUTING blocks (every repo)
+│   ├── profiles/dev-main/        # dev + main, back-merge, the release files, the CONTRIBUTING blocks (default)
+│   ├── profiles/main-only/       # one trunk, main: the CONTRIBUTING blocks
+│   ├── extras/release/           # main-only with [release].enabled: the release files and block
 │   ├── extras/use-local-gth/     # opt-in per repo (Future: no templates yet)
 │   └── starters/                 # whole projects a new repo begins from; not a sync layer
 ├── tests/{unit,scenarios}/
@@ -123,7 +125,7 @@ These come from GTH's `CONTRIBUTING.md` and shape everything rk does:
 |---|---|
 | Merge commits only; don't rewrite a branch others depend on | The bot and `wt sync` merge only. Rebase is a Future item |
 | Every commit conventional; PR title must **not** be conventional (merge-commit model) | `pr-checks` enforces both, with the title rule set per repo |
-| PR base is `dev`, a feature branch (chains), or `main` for release PRs | Always use the PR's live `base.ref`; the branch model is a per-repo **profile** (`dev-main` for every repo for now) |
+| PR base is the default branch (`dev`, or `main` in main-only), a feature branch (chains), or `main` for release PRs | Always use the PR's live `base.ref`; the branch model is a per-repo **profile** (`dev-main` by default, or `main-only`) |
 | `v*` tags never move; only `gth-release-bot` creates them | Exact pins, by commit as well as `vX.Y.Z` (recorded in the lock by `rk upgrade`, checked by `doctor`); the tag ruleset names that App as the only creator |
 | Admin can merge past failing checks (logged); nobody pushes straight to `dev`/`main` | Kept as-is in the generated rulesets |
 | CI and production never use local GTH mode | Worktree cleanup undoes links |
@@ -145,7 +147,8 @@ These come from GTH's `CONTRIBUTING.md` and shape everything rk does:
 | Scheduled runs | None for now | Every run reconciles everything, so a missed event is caught by the next one | A daily safety net (Future) |
 | Version pinning | One `version` in config; `rk upgrade` | Callers, managed files and rulesets move together | Dependabot bumping `uses:` lines, which breaks the drift check |
 | Engine language | Python, stdlib only (3.12+) | Windows-safe, testable, nothing to install beyond Python | Bash: quoting and Windows pain. Extra dependencies: harder to bundle |
-| Branch model | `dev-main` is the only profile built; photo-ledger moves to it | One profile to test; every repo ends up the same | Building `main-only` now (Future) |
+| Branch model | `dev-main` by default; `main-only` (one trunk, releases opt-in) for trunk-only repos such as HomeLab and homelab-cluster | A second branch only earns its keep where releases need a separate approval step; a trunk repo's release approval is merging release-please's PR | One model for every repo; a `dev`-only trunk (HomeLab and homelab-cluster already have only `main`) |
+| Profile switches | By hand: edit `profile`, then `rk sync`; `rk github apply` deletes rk's own stale rulesets after asking | `.repo-kit.toml` is the repo's, and a switch needs an audit only a person can do | A switch command; leaving stale `repo-kit: …` rulesets for a person to delete |
 | Name | `repo-kit`: CLI `rk`, package `repo_kit`, config `.repo-kit.toml`, lock `.repo-kit.lock`, markers `# >>> repo-kit: <name>` | Short, describes the scope beyond workflows | `dev-workflows` |
 
 ## Risks

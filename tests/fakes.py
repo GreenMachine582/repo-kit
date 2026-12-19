@@ -175,6 +175,11 @@ class FakeRepoSetup:
         [index] = [i for i, r in enumerate(self.ruleset_list) if r.get("id") == ruleset_id]
         self.ruleset_list[index] = {**copy.deepcopy(payload), "id": ruleset_id}
 
+    def delete_ruleset(self, ruleset_id: int) -> None:
+        [ruleset] = [r for r in self.ruleset_list if r.get("id") == ruleset_id]
+        self.writes.append(f"ruleset delete {ruleset['name']}")
+        self.ruleset_list.remove(ruleset)
+
     def repo_settings(self) -> dict[str, Any]:
         return dict(self.settings)
 

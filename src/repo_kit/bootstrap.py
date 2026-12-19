@@ -436,6 +436,10 @@ def base_branch_missing(repo_root: Path, config: RepoConfig) -> bool:
     base, release = config.default_base, config.release_branch
     if git.remote_branch_exists(repo_root, base):
         return False
+    if base == release:  # main-only: the one branch can't be made from another
+        raise RkError(
+            f"origin has no `{base}`: the {config.profile} profile needs it, so push it first"
+        )
     if not git.remote_branch_exists(repo_root, release):
         raise RkError(
             f"origin has neither `{base}` nor `{release}`: the {config.profile} profile creates "
@@ -471,6 +475,8 @@ def retarget_prs(
     run that was declined or cut short can be finished by running install again.
     """
     base, release = config.default_base, config.release_branch
+    if base == release:
+        return  # main-only: every PR belongs on the one branch
     prs = [pr for pr in github.list_open_prs() if pr.base_ref == release and pr.head_ref != base]
     if not prs:
         return

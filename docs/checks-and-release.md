@@ -129,7 +129,8 @@ runs in every caller either way, and passes when there is no task file, so calle
 ## `release.yml`
 
 Wraps the release-please action. `dev-main` repos get this caller, managed by `rk sync`
-(`.github/workflows/release.yml`):
+(`.github/workflows/release.yml`), and so do `main-only` repos with `[release].enabled = true`, with
+`back-merge-into: ""` (one branch, nothing to merge back into):
 
 ```yaml
 on:
@@ -171,9 +172,26 @@ may create `v*` tags. Runs in a repo queue one behind another and are never canc
    - On a conflict, or a refusal, the run fails and its summary says how to recover: open a PR from `main` to `dev`
      and merge it with a merge commit.
 
+### Releasing on `main-only`
+
+There is no release branch: release-please keeps `chore(main): release X.Y.Z` open on `main`, worked out from the
+commits merged since the last tag.
+
+1. Feature PRs into `main` show that each change was reviewed and passed its checks. Merging one releases nothing.
+2. release-please works out the version and writes the changelog in its PR.
+3. That PR runs the full checks, like any PR into `main`: it is opened by gth-release-bot, so the workflows run on
+   it. A repo whose CI keeps slow jobs for release candidates (as repo-kit's own `ci.yml` does) tells that PR by its
+   head branch, `release-please--…`, never by its base, which every PR shares.
+4. A maintainer merges it. That merge is the release approval (not a deployment approval).
+5. gth-release-bot tags `vX.Y.Z` and publishes the GitHub Release. It is the only actor that may create `v*` tags,
+   and its environment, with the key, is restricted to `main`.
+
+A `main-only` repo without `[release].enabled` gets none of this: no `release.yml`, no release-please files, no
+tags ruleset, and no gth-release-bot ([configuration.md](configuration.md#profiles)).
+
 ### `release-please-config.json` and the manifest
 
-`dev-main` repos get both from `rk sync`:
+`dev-main` repos (and `main-only` ones with releases) get both from `rk sync`:
 
 - **`release-please-config.json`** is managed. Only `release-type` (`[project].release_type`), `package-name`
   (`[project].name`) and `extra-files` (`[project].extra_files`) vary, so the version-bump rules are identical in

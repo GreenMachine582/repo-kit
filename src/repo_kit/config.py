@@ -22,14 +22,22 @@ from repo_kit.errors import RkError
 REPO_CONFIG_NAME = ".repo-kit.toml"
 USER_CONFIG_ENV = "REPO_KIT_CONFIG"
 
-# The branch `wt start` comes off when `--from` isn't given, per profile.
-PROFILE_DEFAULT_BASE = {"dev-main": "dev"}
+# The branch models rk builds. `dev-main` (the default): PRs into `dev`, releases on `main`, and a
+# back-merge. `main-only`: one trunk, `main`, which every PR targets; releases are opt-in.
+PROFILES = ("dev-main", "main-only")
 
-# The branch releases are cut from, per profile: it only takes release PRs from the default base.
-PROFILE_RELEASE_BRANCH = {"dev-main": "main"}
+# The branch `wt start` comes off when `--from` isn't given, per profile.
+PROFILE_DEFAULT_BASE = {"dev-main": "dev", "main-only": "main"}
+
+# The branch releases are cut from, per profile. In `dev-main` it only takes release PRs from the
+# default base; in `main-only` it is the default base.
+PROFILE_RELEASE_BRANCH = {"dev-main": "main", "main-only": "main"}
 
 # Branches that only change through PRs, per profile: never a PR head that the bot updates.
-PROFILE_LONG_LIVED = {"dev-main": ("dev", "main")}
+PROFILE_LONG_LIVED = {"dev-main": ("dev", "main"), "main-only": ("main",)}
+
+# Whether a profile cuts releases when `[release].enabled` isn't set.
+PROFILE_RELEASES = {"dev-main": True, "main-only": False}
 
 # `[checks].pr_title`: whether a PR title must not, or must, be a conventional commit.
 PR_TITLE_RULES = ("not-conventional", "conventional")
@@ -110,13 +118,16 @@ class ReleaseConfig:
     app: str = "gth-release-bot"
     # The App's numeric ID, for ruleset bypass lists: a private App can't be looked up by name.
     app_id: int = 5058502
+    # Cut releases with release-please. Unset: the profile's default (dev-main on, main-only off).
+    enabled: bool | None = None
     back_merge: bool = True
 
 
 @dataclass(frozen=True)
 class RulesetsConfig:
-    # Signed commits on the base and release branches (dev and main). Both, not main alone: a commit
-    # that reaches dev unsigned would block every later release PR, and rk never rebases it away.
+    # Signed commits on every long-lived branch (dev and main, or main). Both in dev-main, not main
+    # alone: a commit that reaches dev unsigned would block every later release PR, and rk never
+    # rebases it away.
     require_signatures: bool = True
 
 
@@ -203,6 +214,20 @@ class RepoConfig:
     @property
     def long_lived_branches(self) -> tuple[str, ...]:
         return PROFILE_LONG_LIVED[self.profile]
+
+    @property
+    def releases(self) -> bool:
+        """Whether this repo cuts releases: `[release].enabled`, or the profile's default."""
+        enabled = self.release.enabled
+        return PROFILE_RELEASES[self.profile] if enabled is None else enabled
+
+    @property
+    def back_merges(self) -> bool:
+        """Whether a release is merged back into the default base: only with releases on, a
+        separate release branch (`dev-main`), and `[release].back_merge` on."""
+        return (
+            self.releases and self.default_base != self.release_branch and self.release.back_merge
+        )
 
 
 def with_version(config: RepoConfig, version: str) -> RepoConfig:
@@ -384,11 +409,27 @@ def _check_extra_file(entry: ExtraFile, source: Path) -> None:
         raise ConfigError(f'{where} needs a `jsonpath` to the version, such as "$.version"')
 
 
+def _check_release(config: RepoConfig, table: Any, source: Path) -> None:
+    """`[release]` against the profile: `dev-main` always releases (its `main` only takes release
+    PRs), and `main-only` has no second branch to merge a release back into."""
+    if config.profile == "dev-main" and config.release.enabled is False:
+        raise ConfigError(
+            f"{source}: `release.enabled = false` doesn't fit the dev-main profile, whose `main` "
+            'only takes releases. For a repo without releases, use `profile = "main-only"`'
+        )
+    if config.profile == "main-only" and isinstance(table, dict) and table.get("back_merge"):
+        raise ConfigError(
+            f"{source}: `release.back_merge` doesn't apply to the main-only profile: releases are "
+            "cut on `main`, the one branch, so there is nothing to merge them back into"
+        )
+
+
 def parse_repo_config(data: dict[str, Any], source: Path) -> RepoConfig:
     config: RepoConfig = _build(RepoConfig, data, source)
-    if config.profile not in PROFILE_DEFAULT_BASE:
-        known = ", ".join(PROFILE_DEFAULT_BASE)
+    if config.profile not in PROFILES:
+        known = ", ".join(PROFILES)
         raise ConfigError(f"{source}: unknown profile {config.profile!r} (known: {known})")
+    _check_release(config, data.get("release", {}), source)
     if config.checks.pr_title not in PR_TITLE_RULES:
         known = ", ".join(f'"{rule}"' for rule in PR_TITLE_RULES)
         raise ConfigError(f"{source}: `checks.pr_title` must be one of {known}")
