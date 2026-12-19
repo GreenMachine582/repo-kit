@@ -40,10 +40,15 @@ list is what to review and commit.
 4. **Plugin.** `.claude/settings.json` gains the `repo-kit` marketplace and plugin, only where missing: other keys,
    a marketplace source the repo chose and a plugin it turned off are kept.
 5. **Base branch.** If `origin` has `main` but no `dev`, `dev` is created from `main` with a plain push. Making it
-   the default branch is a repo setting, applied by `rk github apply` (Phase 1D).
+   the default branch is a repo setting, applied by `rk github apply` (Phase 1D). With `--profile main-only` or
+   `live` nothing is created: `main` must already be on origin.
 6. **Open PRs.** Every open PR that targets `main` from a branch other than `dev` is listed, and retargeted to
    `dev` only after a yes. It looks at the PRs as they are now, so a run that was declined can be finished by running
-   `install` again. With no terminal to ask on, nothing is retargeted.
+   `install` again. With no terminal to ask on, nothing is retargeted. With `main-only` or `live` this step is
+   skipped: every PR belongs on `main`.
+
+`--profile` picks the branch model for a new `.repo-kit.toml`: `dev-main` (the default), `main-only` or `live`
+([configuration.md](configuration.md#profiles)). It is ignored when the file exists.
 
 `--hooks` also installs the `commit-msg` and `pre-commit` hooks
 ([checks-and-release.md](checks-and-release.md#the-hooks)). They're checked with the other steps before anything is
@@ -87,6 +92,70 @@ rk that did the upgrade.
    newer rk, an unknown layer means the release removed it, and the removal rules apply. Any run that rewrites the lock lists `wrote .repo-kit.lock` under `Changed:`.
 
 Running it again at the same pin prints "already at X.Y.Z" and changes nothing.
+
+## Switching profile
+
+Nothing switches a profile by itself: `.repo-kit.toml` is the repo's, so you edit `profile` by hand, on a branch,
+and the next `rk sync` or `rk upgrade` renders the new profile's files. Pick the target by what `main` is for: a
+repo others pin by tag goes to `main-only`; a repo whose `main` is what runs goes to `live`. From `dev-main`:
+
+1. **Audit first.** Look for anything that assumes `dev`: `@dev`, `refs/heads/dev` and `ref: dev` in workflows and
+   scripts, deployment or scheduled automation, and open PRs into `dev`. Retarget those PRs to `main`, and merge
+   `dev` into `main` if it holds anything not on `main` yet.
+2. **The PR into `main`.** Set `profile = "main-only"` or `"live"`, and drop any `back_merge` key. For `live`, delete
+   the `[release]` table and `[tasks].release_every`, and add `[deploy]` if a workflow deploys `main`
+   ([configuration.md](configuration.md#deploy)). Then `rk sync` (or `rk upgrade X.Y.Z`, to move the pin too):
+   - the CONTRIBUTING blocks are re-rendered from the new profile;
+   - to `main-only`, the release files stay, now from `profiles/main-only`, with no back-merge;
+   - to `live`, the managed `release.yml` and `release-please-config.json` are deleted, the `releasing` block is
+     stripped and `going-live` added, and the seeded `.release-please-manifest.json` stays as yours: delete it by
+     hand if nothing reads it;
+   - a hand-edited file or block that the new profile no longer has refuses the sync, with the reason, until you
+     delete it or restore it ([rules](shared-files.md#removed-and-renamed-templates)).
+3. **Owner, after it merges:**
+   - `rk github diff` shows the default branch moving to `main` and `repo-kit: dev` as stale (for `live`, also
+     `repo-kit: tags`, and `repo-kit: main` turning strict); `rk github apply` makes the changes, then deletes the
+     stale rulesets, after asking ([rulesets.md](rulesets.md#commands)).
+   - `rk configure` moves gth-pr-bot's environment from `dev` to `main`, and for `live` with `[deploy]` creates the
+     deploy environment and names the secrets to move into it.
+   - Delete `dev` on origin, and locally (`git branch -d dev`).
+
+### HomeLab
+
+On `dev-main` at 0.7.0, but `dev` is already gone from origin: PR #66 (`dev` → `main`) merged with delete-on-merge on,
+and the admin bypass let GitHub delete the branch. Its `main` is what runs (`deploy.yml` calls the n8n/Camunda
+webhook, which runs Ansible), it has never tagged, and its deploy secrets are repo-level. It goes to `live`, with the
+0.9.0 upgrade in the same PR (the first release with `live`), following [Switching profile](#switching-profile):
+
+1. On a branch from `main`, in `.repo-kit.toml`: `profile = "live"`, and
+   ```toml
+   [deploy]
+   environment = "production"
+   secrets = ["DEPLOY_ENDPOINT_URL", "DEPLOY_SECRET"]
+   ```
+   In `.github/workflows/deploy.yml`, give the `trigger` job `environment: production`, or it can't read the
+   secrets once they move. Then `rk upgrade 0.9.0`, delete `.release-please-manifest.json`, and open the PR into
+   `main`.
+2. After it merges:
+   - `rk github diff`, then `rk github apply`: default branch `main`, a strict `repo-kit: main`, and the stale
+     `repo-kit: dev` and `repo-kit: tags` deleted. The old `main: commit-style` ruleset is left alone; its check is
+     in `[checks].required` already.
+   - `rk configure`: creates `production`, usable only from `main`, moves gth-pr-bot's environment to `main`, and
+     names the two secrets to move.
+   - For each: `gh secret set NAME --env production` (paste the value), then `gh secret delete NAME`.
+   - `rk doctor`: the deploy line is OK.
+
+### homelab-cluster
+
+Not on rk: `main` only, no releases, its own `main` ruleset, and its own `commit-style` and `public-guard` checks.
+Flux pulls `main`, so it goes to `live` with no `[deploy]`: no workflow holds a deploy secret.
+
+1. `rk bootstrap --profile live` in a checkout of `main`, after writing `.repo-kit.toml` with
+   `[checks].required = ["commit-style", "public-guard"]` and `pr_title = "conventional"` (its commit-style job
+   already demands a conventional title).
+2. Pin its unpinned actions (`actions/checkout@v7`, `actions/setup-python@v7`) by commit in the same PR, or
+   `pr-checks / zizmor` fails.
+3. After it merges: `rk github apply`, then delete the old `main` ruleset, which the diff lists as left alone.
 
 ## `doctor`
 
@@ -142,7 +211,8 @@ If doctor can't start (not a git repo, no `origin`), the envelope has `ok` false
 | Overrides | WARN: each `unmanaged` file. A file that is a reusable workflow (it has a `workflow_call:` trigger) is OK instead: a caller never is one, so the override can only be repo-kit's own, where the callers' paths are the workflows themselves |
 | Plugin | WARN: `.claude/settings.json` lacks the repo-kit marketplace or plugin (`rk install`) |
 | Base branch | FAIL: origin has no profile base branch (`rk install`) |
-| gth-pr-bot, gth-release-bot | FAIL, per App: a label (gth-pr-bot only), the Client ID variable, the App's environment or the key secret in it is missing, the environment lets in another branch than its own, the key is still a repo-level secret that any pushed branch can read ([github-app.md](github-app.md#where-the-keys-live)), or the variable isn't the credentials file's Client ID (`rk configure`); or the key fingerprint variable names another key than the credentials file's, so the secret holds an older key (`rk configure --replace-key`). WARN: the secret is set but its fingerprint variable is missing, so rk can't tell which key it holds (`rk configure --replace-key`). gth-pr-bot is skipped when update-prs is disabled |
+| gth-pr-bot, gth-release-bot | FAIL, per App: a label (gth-pr-bot only), the Client ID variable, the App's environment or the key secret in it is missing, the environment lets in another branch than its own, the key is still a repo-level secret that any pushed branch can read ([github-app.md](github-app.md#where-the-keys-live)), or the variable isn't the credentials file's Client ID (`rk configure`); or the key fingerprint variable names another key than the credentials file's, so the secret holds an older key (`rk configure --replace-key`). WARN: the secret is set but its fingerprint variable is missing, so rk can't tell which key it holds (`rk configure --replace-key`). gth-pr-bot is skipped when update-prs is disabled, and gth-release-bot in a `live` repo, which cuts no releases |
+| Deploy environment | `live` with `[deploy]` only. FAIL: the environment is missing, or a branch other than `main` may use it (`rk configure`). WARN: a `[deploy].secrets` name is a repo-level secret, or missing from the environment; the detail names the `gh secret` commands. JSON id `deploy-environment` |
 | Repo settings and rulesets | WARN: a setting or a `repo-kit: …` ruleset is missing or differs from the config, with the same lines as `rk github diff` (`rk github apply`); or the API can't be read |
 | Worktrees | WARN: a worktree under `worktree_root` whose PR is merged or closed (`rk wt done`) |
 

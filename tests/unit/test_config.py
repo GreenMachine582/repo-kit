@@ -119,8 +119,22 @@ def test_wrong_types_are_errors(data):
 
 
 def test_unknown_profile_is_an_error():
-    with pytest.raises(ConfigError, match="unknown profile 'main-only'"):
-        parse_repo_config({"profile": "main-only"}, SRC)
+    with pytest.raises(
+        ConfigError, match=r"unknown profile 'trunk' \(known: dev-main, main-only, live\)"
+    ):
+        parse_repo_config({"profile": "trunk"}, SRC)
+
+
+@pytest.mark.parametrize("release_type", ["python", "simple", "terraform-module"])
+def test_known_release_types_parse(release_type):
+    config = parse_repo_config({"project": {"release_type": release_type}}, SRC)
+    assert config.project.release_type == release_type
+
+
+@pytest.mark.parametrize("release_type", ["pyhton", "Python", "", "generic"])
+def test_unknown_release_type_is_an_error(release_type):
+    with pytest.raises(ConfigError, match="`project.release_type` .* isn't a release-please"):
+        parse_repo_config({"project": {"release_type": release_type}}, SRC)
 
 
 def test_unknown_pr_title_rule_is_an_error():

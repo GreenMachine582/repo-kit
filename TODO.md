@@ -5,8 +5,7 @@
 Open work only: a task leaves this list when it ships. Shipped work is in `CHANGELOG.md`. The sections below are
 generated from [tasks.toml](tasks.toml) (`rk tasks render`, see [docs/tasks.md](docs/tasks.md)): edit that file, not
 the block. Items are tagged **(you)** when only the repo owner can do them (admin rights, App installs, approvals) and
-**(lead)** when a Claude session can. The 1.0 track runs alongside Phases 2-4. Future items start only after Phase 4,
-unless pulled forward.
+**(lead)** when a Claude session can. Future items start only when pulled forward.
 
 <!-- >>> repo-kit: tasks -->
 ## 1.0: rk as the agent API, 0.6
@@ -14,35 +13,35 @@ unless pulled forward.
 rk becomes the machine-driven git/GitHub layer that Mission Control (MC) runs agents on. Each release has a "done when"
 line; the `rk/1` envelope, error codes, exit codes and `--json` on `wt *` and `fleet list` have shipped, and 0.5
 (`wt start --if-missing`, and a warning when setup leaves a dirty tree) is done: MC Phase 1 can drive
-`wt start/sync/done` with no text parsing. The 1.0 track runs alongside Phases 2-4.
+`wt start/sync/done` with no text parsing.
 
 Done when `rk fleet doctor` is all OK from the MC container.
 
 - [ ] **(you)** Run rk fleet doctor from the MC container: 0.6's exit test (blocked: the MC container doesn't exist yet)
 
-## 1.0: rk as the agent API, 0.7
+## Trunk-only repos: the main-only and live profiles
 
-Done when every command MC calls has `--json` on the envelope.
+For repos with one long-lived branch. `live` is for repos whose `main` is what runs, HomeLab (whose `dev` is already
+gone) and homelab-cluster; `main-only` is for repos that release from it, repo-kit itself. Both are opt-in, and
+dev-main stays the default. Both ship in 0.9.0, and each repo switches after that.
 
-- [ ] **(you)** Release 0.8: wt publish, upgrade installs rk, REVIEW.md, wt done fix
-- [ ] **(lead)** rk commit: commit a message given as data, checked by the commit rule
+Done when HomeLab and homelab-cluster are on live, repo-kit is on main-only, and `rk github diff` matches on each.
 
-## 1.0: rk as the agent API, 1.0
-
-Done when the API is frozen and MC's own repos are managed by rk.
-
-- [ ] **(lead)** Phase 4 finished
+- [ ] **(you)** Switch HomeLab to live (its dev is already gone)
+- [ ] **(you)** Adopt homelab-cluster on live
+- [ ] **(lead)** Move repo-kit itself to main-only
+- [ ] **(you)** Apply repo-kit's switch to main-only and delete dev
 
 ## 🔭 Future
 
-Registered, not planned. Each is picked up on its own, after Phase 4, unless pulled forward.
+Registered, not planned. Each is picked up on its own, when pulled forward.
 
 - **(lead)** rk wt done finishes a branch whose head is in its base, even with a PR
+- **(lead)** Keep dev from being deleted by delete-on-merge via the admin bypass
 - **(lead)** use-local-gth extra: a managed scripts/use-local-gth.sh
 - **(lead)** More repo starters: web app, CLI, infra
 - **(lead)** Issue → task import (one-way)
 - **(lead)** Key validation in rk configure
-- **(lead)** main-only profile, for a trunk-only flow
 - **(lead)** Daily safety-net run of update-prs
 - **(lead)** Upgrade fan-out: gth-pr-bot opens rk upgrade PRs on a release
 - **(lead)** Private-branch rebase in wt sync

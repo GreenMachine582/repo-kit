@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from repo_kit import __version__, output, unattended
+from repo_kit.config import PROFILES
 from repo_kit.errors import Problem, RkError
 
 NOT_IMPLEMENTED = 2
@@ -25,6 +26,12 @@ if TYPE_CHECKING:
     # Subscriptable only for the type checker, not at runtime.
     SubParsers = argparse._SubParsersAction[argparse.ArgumentParser]
 
+
+PROFILE_HELP = (
+    "the branch model for a new .repo-kit.toml: dev-main (PRs into dev, releases on main), "
+    "main-only (one trunk, main, with releases) or live (one trunk, main, which is what runs: no "
+    "releases). Ignored when the file exists"
+)
 
 JSON_FLAG = argparse.ArgumentParser(add_help=False)
 JSON_FLAG.add_argument(
@@ -399,6 +406,23 @@ def _check(kind: str) -> Handler:
         return checks.run_pr_title(Path.cwd(), args.title, author=args.author)
 
     return handler
+
+
+def _commit(args: argparse.Namespace) -> int:
+    from repo_kit import commit
+
+    def run(changed: list[str], say: Callable[[str], None]) -> dict[str, Any]:
+        data = commit.read_message(args.message_file, sys.stdin.buffer.read)
+        return commit.commit(Path.cwd(), data, args.path, changed=changed, say=say).as_dict()
+
+    if args.json:
+        return output.run_json("commit", lambda changed, say: (run(changed, say), []))
+    changed: list[str] = []
+    try:
+        run(changed, print)
+    finally:
+        _print_changes(changed)
+    return 0
 
 
 def _github_json(args: argparse.Namespace) -> int:
@@ -829,6 +853,27 @@ def _add_pr_side(sub: SubParsers) -> None:
     update.add_argument("--dry-run", action="store_true", help="report what would happen")
     update.set_defaults(handler=_update_prs)
 
+    commit = sub.add_parser(
+        "commit",
+        parents=[JSON_FLAG],
+        help="commit a message given as data, checked by the commit rule (never pushes)",
+    )
+    source = commit.add_mutually_exclusive_group(required=True)
+    source.add_argument("--message-file", metavar="FILE", help="the message, stored byte for byte")
+    source.add_argument(
+        "--message",
+        choices=["-"],
+        help="`-`: read the message from stdin, stored byte for byte",
+    )
+    commit.add_argument(
+        "--path",
+        action="append",
+        default=[],
+        metavar="P",
+        help="stage this path first, as a literal pathspec (repeatable)",
+    )
+    commit.set_defaults(handler=_commit)
+
     check = sub.add_parser("check", help="commit and PR title rules (used by pr-checks)")
     check_sub = check.add_subparsers(dest="check_command", required=True, metavar="<command>")
     commits = check_sub.add_parser(
@@ -903,7 +948,7 @@ def _add_setup_side(sub: SubParsers) -> None:
     install = sub.add_parser(
         "install", help="seed .repo-kit.toml, sync, add the plugin, create the base branch"
     )
-    install.add_argument("--profile", default="dev-main", choices=["dev-main"])
+    install.add_argument("--profile", default="dev-main", choices=PROFILES, help=PROFILE_HELP)
     install.add_argument(
         "--hooks", action="store_true", help="also install the commit-msg and pre-commit hooks"
     )
@@ -977,7 +1022,7 @@ def _add_setup_side(sub: SubParsers) -> None:
     new.set_defaults(handler=_new)
 
     bootstrap = sub.add_parser("bootstrap", help="install + configure + doctor")
-    bootstrap.add_argument("--profile", default="dev-main", choices=["dev-main"])
+    bootstrap.add_argument("--profile", default="dev-main", choices=PROFILES, help=PROFILE_HELP)
     bootstrap.set_defaults(handler=_bootstrap)
 
     upgrade = sub.add_parser(

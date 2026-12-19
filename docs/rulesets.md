@@ -52,6 +52,32 @@ set up sets `[rulesets].require_signatures = false`.
 The App is named by its numeric ID, `[release].app_id`. A private App can't be looked up by name with your `gh`
 login, so the ID lives in config, with gth-release-bot's as the default.
 
+## What `main-only` generates
+
+The same builders, with one long-lived branch ([configuration.md](configuration.md#profiles)):
+
+| Item | Setting |
+|---|---|
+| Repo settings | As `dev-main`, with default branch `main` |
+| `repo-kit: main` ruleset | As `repo-kit: dev` above, on `refs/heads/main`. Only the admin role bypasses it, for pull requests: there is no back-merge, so the release App never does |
+| `repo-kit: tags` ruleset | As above: only the release App creates `v*` tags, and nobody moves or deletes one |
+
+A release is the merge of release-please's `chore(main): release X.Y.Z` PR, a PR like any other, so it needs the
+same required checks and the same review as a feature PR. Merging a feature never releases anything by itself.
+
+## What `live` generates
+
+One long-lived branch that is what runs, and no releases:
+
+| Item | Setting |
+|---|---|
+| Repo settings | As `dev-main`, with default branch `main` |
+| `repo-kit: main` ruleset | As `main-only`'s, but **strict**: `strict_required_status_checks_policy` is on, so a PR must be up to date with `main` before it merges. What merges goes live, so it must have been tested against what is live. update-prs merges `main` into ready PRs when it moves, so nobody does it by hand |
+| No `repo-kit: tags` | Nothing is tagged, and gth-release-bot isn't used |
+
+The deploy environment (`[deploy]`) isn't a ruleset or a repo setting: `rk configure` keeps it, and `rk doctor`
+checks it ([configuration.md](configuration.md#deploy)).
+
 ## Commands
 
 | Command | Does |
@@ -61,10 +87,16 @@ login, so the ID lives in config, with gth-release-bot's as the default.
 | `rk doctor` | Runs the same diff: WARN on drift |
 
 Both refuse in a checkout with no `.repo-kit.toml`, such as an old branch from before adoption: every default would
-apply, so the diff would be wrong, and so would what `apply` writes. Switch to `dev` first.
+apply, so the diff would be wrong, and so would what `apply` writes. Switch to the default branch first.
 
 Rulesets are matched by name (`repo-kit: dev`, `repo-kit: main`, `repo-kit: tags`). Rulesets with other names are
 left alone and listed, so a GTH repo's old `dev`, `main` and `release tags` rulesets stay until you delete them.
+
+A ruleset named `repo-kit: …` that the profile no longer builds is **stale**: `repo-kit: dev` after a switch to
+`main-only` or `live`, and `repo-kit: tags` too after a switch to `live`. Only rk names a ruleset that way, so the diff shows it as
+`stale, no longer built (would be deleted)`, and `apply` deletes it after the same question, last, once what
+replaces it is in place. A similar name that isn't exactly rk's (`repo-kit dev`, `main: commit-style`) is never
+stale: it stays in the "Left alone" list.
 
 Only the fields rk sets are compared, and list order never counts. Fields GitHub adds to what it returns (such as
 `required_reviewers`, or `has_wiki` among the settings) are ignored. A rule type rk doesn't set is drift. Some
@@ -97,11 +129,13 @@ name it as a bypass actor, and GitHub refuses one that isn't installed with `Val
 3. Asks `Apply these changes to <owner>/<repo>?`. Anything but yes, or no terminal to answer on, writes nothing.
 4. Saves the live settings and every live ruleset, including the ones it leaves alone, to
    `.git/repo-kit/backup/<UTC time>/github.json`.
-5. Patches only the settings that differ. Creates each missing `repo-kit: …` ruleset, and replaces each drifted
-   one in place by its ID. Rulesets with other names are never touched.
+5. Patches only the settings that differ. Creates each missing `repo-kit: …` ruleset, replaces each drifted
+   one in place by its ID, then deletes each stale one. Rulesets with other names are never touched.
 6. Reads everything back. Anything still different is printed, and the exit code is 1.
 
-It ends with the `Changed:` list: each setting group, ruleset and the backup folder. The default branch moves only
+If GitHub refuses a step, it stops there, and the error names that step and lists what already changed (and the
+backup, which holds each deleted ruleset in full). It ends with the `Changed:` list: each setting group, ruleset and
+the backup folder. The default branch moves only
 once it exists on origin (`rk install` creates it); until then that one change is left out, with a note. Running it
 again when everything matches writes nothing.
 

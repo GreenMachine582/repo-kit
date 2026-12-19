@@ -3,31 +3,6 @@
 # prunes what a release shipped (docs/tasks.md#lifecycle).
 schema = 1
 
-[phases.phase-2]
-title = "Phase 2, pilot on photo-ledger (`main` only → `dev-main`, pinned to 0.4.0)"
-order = 2
-summary = """
-Steps are in [docs/adoption.md](docs/adoption.md#photo-ledger). On 2026-11-17 and 2026-11-18 these passed:
-- adoption, the branch model and worktrees;
-- PR updates and `wt done`;
-- the managed-files and title checks (pilot PRs photo-ledger#38–#46);
-- the first release, v0.9.1 (photo-ledger#47, #48): `pr-title` passed on the release PR, it was tagged by
-  gth-release-bot, and the back-merge reached `dev`, verified;
-- live checks 1, 4, 5 and 6;
-- the upgrade to 0.4.0: `rk upgrade` gave one clean PR (photo-ledger#49) that pinned the callers by commit, and
-  `rk github apply` brought back signed commits on `dev` and `main`.
-
-v0.9.0 had to be published by hand first
-([docs/adoption.md](docs/adoption.md#a-release-pr-merged-but-never-published)). The live checks are in
-[docs/testing.md](docs/testing.md#-live-checks-in-the-pilot).
-"""
-done_when = "every check below holds."
-
-[phases.phase-4]
-title = "Phase 4: remaining repos"
-order = 4
-done_when = "each has had one `bootstrap`."
-
 [phases.v0-6]
 title = "1.0: rk as the agent API, 0.6"
 order = 6
@@ -35,7 +10,7 @@ summary = """
 rk becomes the machine-driven git/GitHub layer that Mission Control (MC) runs agents on. Each release has a "done when"
 line; the `rk/1` envelope, error codes, exit codes and `--json` on `wt *` and `fleet list` have shipped, and 0.5
 (`wt start --if-missing`, and a warning when setup leaves a dirty tree) is done: MC Phase 1 can drive
-`wt start/sync/done` with no text parsing. The 1.0 track runs alongside Phases 2-4.
+`wt start/sync/done` with no text parsing.
 """
 done_when = "`rk fleet doctor` is all OK from the MC container."
 
@@ -49,70 +24,23 @@ title = "1.0: rk as the agent API, 1.0"
 order = 10
 done_when = "the API is frozen and MC's own repos are managed by rk."
 
+[phases.trunk-only]
+title = "Trunk-only repos: the main-only and live profiles"
+order = 8
+summary = """
+For repos with one long-lived branch. `live` is for repos whose `main` is what runs, HomeLab (whose `dev` is already
+gone) and homelab-cluster; `main-only` is for repos that release from it, repo-kit itself. Both are opt-in, and
+dev-main stays the default. Both ship in 0.9.0, and each repo switches after that.
+"""
+done_when = "HomeLab and homelab-cluster are on live, repo-kit is on main-only, and `rk github diff` matches on each."
+
 [phases.future]
 title = "🔭 Future"
 order = 99
 parked = true
-summary = "Registered, not planned. Each is picked up on its own, after Phase 4, unless pulled forward."
-
-# --- Phase 2 ---------------------------------------------------------------------------------
-
-[[tasks]]
-id = "live-checks-changelog"
-title = "Live checks 2 and 3 at the next photo-ledger release"
-type = "test"
-phase = "phase-2"
-owner = "lead"
-priority = 2
-status = "done"
-summary = """
-Held on real GitHub at repo-kit's own v0.7.0 release (same release-please setup and reusable workflows as the pilot):
-gth-pr-bot pushed 9 `Merge branch 'dev' into ...` commits into PR branches, all passing `pr-checks / commits`, and the
-chains #100 -> #103 and #101 -> #105 merged; the 0.7.0 CHANGELOG has no merge lines and no duplicates.
-See [docs/testing.md](docs/testing.md#-live-checks-in-the-pilot).
-"""
-acceptance = [
-  "A merged PR that update-prs updated adds no changelog line for the bot's merge",
-  "A merged chain of PRs gives no duplicate changelog lines",
-]
-
-# --- Phase 4 ---------------------------------------------------------------------------------
-
-[[tasks]]
-id = "bootstrap-pyfinbot"
-title = "Bootstrap PyFinBot, with extra_files for src/pyfinbot/version.py"
-type = "chore"
-phase = "phase-4"
-owner = "you"
-status = "done"
-summary = """
-Adopted on 0.7.0 (PyFinBot#142, cleanup #144); `rk github diff` matches and the old rulesets are deleted.
-`[project].name` is "pyfinbot", the release-please package name the repo already used.
-"""
-
-[[tasks]]
-id = "bootstrap-other-repos"
-title = "Bootstrap any other repo still carrying its own copies"
-type = "chore"
-phase = "phase-4"
-owner = "you"
-status = "done"
-summary = """
-None left (checked 2026-12-05): greentechhub-core, -fastapi, -ui and photo-ledger are adopted, mission-control is
-on 0.5.0, and BottleBot and claude-handoff carry no workflow copies (claude-handoff is in bootstrap-mc-repos).
-"""
+summary = "Registered, not planned. Each is picked up on its own, when pulled forward."
 
 # --- 0.6 -------------------------------------------------------------------------------------
-
-[[tasks]]
-id = "finish-phase-2"
-title = "Phase 2 finished"
-type = "chore"
-phase = "v0-6"
-owner = "lead"
-status = "done"
-depends_on = ["live-checks-changelog"]
-acceptance = ["The 'done when' line of Phase 2 holds"]
 
 [[tasks]]
 id = "fleet-doctor-from-mc"
@@ -124,170 +52,6 @@ status = "blocked"
 blocked_reason = "the MC container doesn't exist yet"
 
 # --- 0.7 -------------------------------------------------------------------------------------
-
-[[tasks]]
-id = "wt-publish-spike"
-title = "A wt publish spike through the Git Data API"
-type = "chore"
-phase = "v0-7"
-owner = "lead"
-status = "done"
-summary = """
-Check whether a custom author keeps the signature, and how symlinks, file modes, deletions and large binaries go
-through the Git Data API. Run against GreenMachine582/rk-scratch (private, `main` only, gth-release-bot installed).
-Found on 2026-12-09 with a user token (spike/* branches in rk-scratch):
-- Trees come back byte-identical (same tree SHA as local) with an executable (100755), a symlink (120000, sent as its
-  target's blob), nested folders, and deletions sent either as a full tree or as base_tree plus `sha: null` entries.
-- POST /git/blobs takes 40 MiB and refuses 45 MiB ("input was too large", HTTP 422): wt publish must refuse or
-  split around ~40 MiB per blob and say so.
-- PATCH ref with force=false refuses a non-fast-forward (HTTP 422 "Update is not a fast forward").
-- A user token gives unsigned commits in every author variant; a custom author alone also becomes the committer.
-- A custom author does not keep the signature. GitHub's docs ("About commit signature verification", "Signature
-  verification for bots") verify a bot's commit only when the request "contains no custom author information, custom
-  committer information, and no custom signature information". The live App-token run was dropped: the docs settle it.
-"""
-acceptance = [
-  "A custom author keeps its signature, or the spike says it doesn't",
-  "Symlinks, file modes, deletions and large binaries are each tried and written up",
-]
-
-[[tasks]]
-id = "wt-publish"
-title = "rk wt publish: re-create local commits through the Git Data API"
-type = "feat"
-phase = "v0-7"
-owner = "lead"
-status = "done"
-depends_on = ["wt-publish-spike"]
-summary = """
-Advance the remote fast-forward only, check the tree matches, and move the local branch. Never `--force`. MC passes the
-App installation token as `GH_TOKEN`; rk mints nothing. Blobs over ~40 MiB are refused before anything is pushed
-(the API's limit, per wt-publish-spike).
-"""
-acceptance = [
-  "The remote only ever advances fast-forward, and the tree is checked against the local one",
-  "The local branch moves to the published commits",
-  "No code path forces a push, and the token comes only from GH_TOKEN",
-  "Published commits send no author or committer, so GitHub signs them as the App; the local author is kept as a Co-authored-by trailer",
-]
-
-[[tasks]]
-id = "review-md"
-title = "A seeded REVIEW.md: each repo's review rules, in a shape agents read"
-type = "feat"
-phase = "v0-7"
-owner = "lead"
-status = "done"
-priority = 3
-size = "s"
-summary = "MC's review gate reads it. Seeded, so each repo owns its rules after creation; the shape is documented so both sides agree on it."
-acceptance = [
-  "templates/common/REVIEW.md, seeded: sections for Blockers, Nits (with the cap of 5), Out of scope, and repo-specific rules",
-  "docs/shared-files.md documents the sections and that REVIEW.md is seeded",
-  "A repo made from the python-lib or python-service starter gets it through bootstrap",
-  "rk sync is run and its result committed, so pr-checks / managed-files passes",
-]
-
-[[tasks]]
-id = "wt-done-throwaway"
-title = "rk wt done finishes a branch with nothing beyond a local base"
-type = "fix"
-phase = "v0-7"
-owner = "lead"
-status = "done"
-priority = 3
-size = "s"
-summary = """
-MC's diff-checking scouts work in a throwaway worktree from `rk wt start --from <builder branch>`, where the builder's
-branch is local and never pushed. `wt done` refuses those today: with no PR, `_nothing_beyond_base` only checks the
-base on origin, and the base's own commits count as unpushed. Under RK_UNATTENDED the overrides are rejected, so MC
-could never remove them.
-"""
-acceptance = [
-  "A branch with no commits beyond its base is finished, even when the base is a local branch",
-  "Commits that are on the base don't count as unpushed",
-  "No override flag is needed, and the existing refusals for real unpushed or unmerged work still hold",
-  "Tests cover a throwaway worktree started from a local, unpushed base",
-]
-
-[[tasks]]
-id = "release-0-8"
-title = "Release 0.8: wt publish, upgrade installs rk, REVIEW.md, wt done fix"
-type = "chore"
-phase = "v0-7"
-owner = "you"
-priority = 1
-size = "s"
-depends_on = [
-  "wt-publish-spike", "wt-publish", "review-md", "wt-done-throwaway", "upgrade-installs-engine",
-  "upgrade-reports-lock-writes", "drop-own-zizmor-job", "wt-publish-live-check",
-]
-acceptance = [
-  "The dev to main PR is merged with test (starters) and test (windows-latest) green",
-  "The release-please PR is merged and v0.8.0 is tagged",
-]
-
-[[tasks]]
-id = "live-suite"
-title = "A live-fire suite in tests/live, run by the owner against real GitHub"
-type = "test"
-phase = "v0-7"
-owner = "lead"
-status = "done"
-priority = 1
-size = "m"
-summary = """
-Live checks become kept, automated tests that only the owner runs: they supply the App key and install Apps, and
-re-run the checks a release touches. Agents build the suite and never run it; the default pytest run and CI never
-collect it.
-"""
-acceptance = [
-  "tests/live/ is outside testpaths, needs the `live` extra (pyjwt[crypto]), and skips unless RK_LIVE=1, or when CLAUDECODE or RK_UNATTENDED is set",
-  "The App comes from the rk secrets store (sops, in memory); no key or token is printed, passed in argv or left in a failure report, and the token covers only the *-scratch repo",
-  "test_live_wt_publish.py covers wt-publish-live-check's acceptance, with idempotent setup of the scratch repo, ruleset and branches",
-  "Each run writes a results file with no secrets, and docs/testing.md maps each check to the changes that call for it",
-]
-
-[[tasks]]
-id = "wt-publish-live-check"
-title = "Live check of rk wt publish with an App token before release"
-type = "test"
-phase = "v0-7"
-owner = "you"
-status = "done"
-priority = 1
-size = "s"
-depends_on = ["live-suite"]
-summary = """
-#114 was tested against FakeGitHub only (the scratch repo was gone). MC's publish-pr switches to it, so prove it live first.
-Held on 2026-12-18 on rk-scratch, after #124's deletion-mode fix and with the token scoped to the repo: 4 passed, App
-commits Verified, user-token commits unverified with the warning, no token exits 3. See docs/testing.md#last-run.
-"""
-acceptance = [
-  "Run with tests/live/test_live_wt_publish.py",
-  "On a scratch repo with dev requiring signed commits: a branch with an executable, a symlink, a deletion and a dev merge publishes, every commit Verified",
-  "A user token publishes with verified: false and the warning; no GH_TOKEN exits 3 before any merge",
-  "Results recorded in docs/testing.md under the live checks",
-]
-
-[[tasks]]
-id = "tasks-merged-check"
-title = "`rk tasks check --merged`: tasks whose PR merged but aren't marked done"
-type = "feat"
-phase = "v0-7"
-owner = "lead"
-status = "done"
-priority = 3
-size = "s"
-summary = """
-MC #28: `rk wt start --task` refused because a dependency had merged but was still `ready`. The lead marks tasks done
-by hand, so the file lags merges. rk reports the gap, reconciling from GitHub; the lead still makes the edit.
-"""
-acceptance = [
-  "For each task not done or dropped, finds a merged PR into the base whose head branch matches the task (the branch wt start --task makes)",
-  "Prints them with PR numbers; --json on the rk/1 envelope; writes nothing",
-  "`wt start --task` names such a merged dependency in its refusal, and the command to check it",
-]
 
 [[tasks]]
 id = "wt-done-head-in-base"
@@ -314,6 +78,7 @@ title = "rk commit: commit a message given as data, checked by the commit rule"
 type = "feat"
 phase = "v0-7"
 owner = "lead"
+status = "done"
 priority = 3
 size = "s"
 summary = """
@@ -329,93 +94,129 @@ acceptance = [
   "The open-pr skill and docs/api.md use it",
 ]
 
-# --- 1.0 -------------------------------------------------------------------------------------
+# --- Trunk-only repos ------------------------------------------------------------------------
 
 [[tasks]]
-id = "upgrade-installs-engine"
-title = "rk upgrade <version> installs that rk itself, then upgrades"
+id = "main-only-profile"
+title = "main-only profile, for a trunk-only flow"
 type = "feat"
-phase = "v1-0"
+phase = "trunk-only"
 owner = "lead"
 status = "done"
 priority = 1
 size = "m"
 summary = """
-Today an upgrade is two steps (`uv tool install --force …@vX`, then `rk upgrade`), and an activated venv can shadow
-the rk uv installed: on 2026-12-05 `rk upgrade 0.7.0` still ran the repo-kit venv's 0.6.0 and refused.
+An opt-in second profile: one long-lived `main`, every PR into it, releases cut on it with no back-merge. dev-main
+stays the default and unchanged. Also: rk's own stale rulesets are deleted by `rk github apply` after asking, and
+repo-kit's CI tells a release candidate by its head branch.
 """
 acceptance = [
-  "`rk upgrade <version>` and `--latest` (tag via github.py) run `uv tool install --force` for that tag when needed",
-  "It then runs the installed rk by absolute path from `uv tool dir --bin`, never the first rk on PATH",
-  "It refuses to replace an editable or source install of rk, and says what to do instead",
-  "It and `rk doctor` warn when the rk on PATH isn't uv's (e.g. an activated venv), naming both paths",
-  "`rk fleet upgrade` installs once, then upgrades each repo",
-  "Re-runnable, lists the engine install under Changed, has --json; unattended needs an explicit version",
-  "Tests use a fake uv runner; docs/adoption.md shows the one-step upgrade",
+  "`profile = \"main-only\"` builds `repo-kit: main` and `repo-kit: tags`, settings with default branch main, and its own CONTRIBUTING blocks",
+  "It always releases, from main, with no back-merge",
+  "`rk install --profile main-only` creates no dev and retargets nothing",
+  "A dev-main repo switched by hand and `rk sync` loses the files and blocks the new profile lacks, unless edited",
+  "`rk github diff` shows rk's unbuilt `repo-kit: …` rulesets as stale, and `apply` deletes them only after a yes",
 ]
 
 [[tasks]]
-id = "upgrade-reports-lock-writes"
-title = "rk upgrade lists every lock write and never drops a known entry"
-type = "fix"
-phase = "v1-0"
+id = "live-profile"
+title = "live profile, for repos whose main is what runs"
+type = "feat"
+phase = "trunk-only"
 owner = "lead"
-status = "done"
 priority = 1
-size = "s"
-summary = """
-Reproduced twice on 2026-12-05, the second time with #111 in: `rk upgrade` in repo-kit's own checkout, at the same
-version (0.7.0, editable venv), printed "already at 0.7.0 ... Changed: nothing" but rewrote .repo-kit.lock. It dropped
-the seeded `tasks.toml` entry (extras/tasks, which exists in that build) and added `ref_sha`/`ref_sha_version`, though
-every caller in repo-kit is unmanaged. #111's version-gated layer refusal is on its branch (8d4bbbb), not on dev.
-"""
-acceptance = [
-  "A test with repo-kit's own .repo-kit.toml and lock fails on dev: same-version rk upgrade changes nothing",
-  "extras/tasks stays in the layer set on that path, and no ref_sha is written when lacks_ref_pin says no need",
-  "Any run that rewrites .repo-kit.lock lists it under Changed",
-  "require_known_layers refuses only when the engine is older than the lock or pin (#111's follow-up commits)",
-]
-
-[[tasks]]
-id = "drop-own-zizmor-job"
-title = "Drop repo-kit's own zizmor job once pr-checks / zizmor is required"
-type = "ci"
-phase = "v1-0"
-owner = "lead"
+size = "m"
 status = "done"
-size = "s"
 summary = """
-#104 kept the old `zizmor` job in ci.yml and in [checks].required, so no PR is blocked until you run
-`rk github apply` on repo-kit, which swaps the required check to `pr-checks / zizmor`. Start this only after that.
+HomeLab isn't driven by releases: a merge to `main` is what goes live. main-only's no-release mode was only dev-main
+minus files, so `live` replaces it, and `[release].enabled` goes before it ships: the profile alone decides releases.
 """
 acceptance = [
-  "ci.yml has no zizmor job and .repo-kit.toml's [checks].required no longer lists it",
-  "repo-kit's live ruleset requires pr-checks / zizmor (checked with rk github diff)",
+  "`profile = \"live\"`: one strict `repo-kit: main` (a PR must be up to date to merge), no tags ruleset, no release files, no gth-release-bot",
+  "Its CONTRIBUTING blocks say a merge is the deploy approval and a rollback is a revert PR, with no changelog",
+  "Done tasks are prunable once on main (`prune_after_merge`), and `release_due` never fires",
+  "`[deploy].environment` is created by `rk configure` for main alone; `rk doctor` checks it and the `[deploy].secrets` in it",
+  "docs/adoption.md has the switch and the HomeLab and homelab-cluster steps",
 ]
 
 [[tasks]]
-id = "finish-phase-4"
-title = "Phase 4 finished"
+id = "switch-homelab"
+title = "Switch HomeLab to live (its dev is already gone)"
 type = "chore"
-phase = "v1-0"
-owner = "lead"
-depends_on = ["bootstrap-pyfinbot", "bootstrap-other-repos"]
-acceptance = ["The 'done when' line of Phase 4 holds"]
-
-[[tasks]]
-id = "bootstrap-mc-repos"
-title = "Bootstrap mission-control and claude-handoff, in [fleet.repos]"
-type = "chore"
-phase = "v1-0"
+phase = "trunk-only"
 owner = "you"
-status = "done"
+depends_on = ["live-profile"]
 summary = """
-Both on 0.7.0 and in [fleet.repos]: mission-control#20 (upgrade from 0.5.0), claude-handoff#1 (adoption); `rk github
-diff` matches on both. 0.7.0's upgrade dropped the extras/tasks lock entry (#112, fixed on dev), so mission-control's
-PR ran `rk sync` after `rk upgrade`.
+After 0.9.0: follow docs/adoption.md#homelab, including `environment: production` in deploy.yml and moving the two
+deploy secrets into that environment.
 """
+acceptance = [
+  "HomeLab is on live at 0.9.0 or later, and `rk github diff` matches",
+  "`repo-kit: dev` and `repo-kit: tags` are deleted, and gth-pr-bot's environment is on main",
+  "DEPLOY_ENDPOINT_URL and DEPLOY_SECRET are in the production environment only, and `rk doctor` is OK",
+]
+
+[[tasks]]
+id = "adopt-homelab-cluster"
+title = "Adopt homelab-cluster on live"
+type = "chore"
+phase = "trunk-only"
+owner = "you"
+depends_on = ["live-profile"]
+summary = "After 0.9.0: follow docs/adoption.md#homelab-cluster, then add it to [fleet.repos]."
+acceptance = [
+  "homelab-cluster has had one `rk bootstrap --profile live`, and `rk github diff` matches",
+  "Its old `main` ruleset is deleted, and it is in [fleet.repos]",
+]
+
+[[tasks]]
+id = "repo-kit-main-only"
+title = "Move repo-kit itself to main-only"
+type = "chore"
+phase = "trunk-only"
+owner = "lead"
+depends_on = ["main-only-profile"]
+summary = """
+After 0.9.0 ships and repo-kit is upgraded to it (its CI runs the pinned engine, and 0.8.0 doesn't know main-only).
+One PR: `.repo-kit.toml` to main-only with `[release] enabled = true`, release-self.yml without the back-merge,
+ci.yml's push branches, CLAUDE.md (PRs into main, `rk check commits origin/main..HEAD`), and the docs and skills that
+say `dev`. Then the owner's steps in apply-repo-kit-main-only.
+"""
+acceptance = [
+  "An audit of `@dev`, `refs/heads/dev` and `ref: dev` in repo-kit, its consumers, the plugin marketplace source and README install lines finds nothing left",
+  "`rk sync --check` passes on main-only, and the PR into dev merges green",
+]
+
+[[tasks]]
+id = "apply-repo-kit-main-only"
+title = "Apply repo-kit's switch to main-only and delete dev"
+type = "chore"
+phase = "trunk-only"
+owner = "you"
+depends_on = ["repo-kit-main-only"]
+acceptance = [
+  "Open PRs are retargeted to main; `rk github apply` sets main as default and deletes `repo-kit: dev`",
+  "`rk configure` moves gth-pr-bot's environment to main, then dev is deleted",
+  "The first `chore(main): release` runs the Windows and starters jobs, tags, and makes no back-merge",
+]
 
 # --- Future ----------------------------------------------------------------------------------
+
+[[tasks]]
+id = "dev-deleted-on-merge"
+title = "Keep dev from being deleted by delete-on-merge via the admin bypass"
+type = "fix"
+phase = "future"
+owner = "lead"
+summary = """
+HomeLab#66 (dev → main) merged on 2026-12-18 with delete_branch_on_merge on, and GitHub deleted `dev` although
+`repo-kit: dev` has a deletion rule: the merge ran as the owner, whose admin bypass let the delete through. Any
+dev-main repo's release PR can do the same.
+"""
+acceptance = [
+  "A dev-main repo's dev survives the merge of a dev → main PR by an admin",
+  "`rk doctor` FAILs when origin lacks the profile's default base, naming the recovery",
+]
 
 [[tasks]]
 id = "use-local-gth-extra"
@@ -462,15 +263,6 @@ summary = """
 Confirm the key and installation before storing, if a stdlib-only way to sign the App's JWT turns up.
 """
 acceptance = ["`rk configure` confirms the App key and installation before it stores them"]
-
-[[tasks]]
-id = "main-only-profile"
-title = "main-only profile, for a trunk-only flow"
-type = "feat"
-phase = "future"
-owner = "lead"
-summary = "Only if a repo ever needs it: ruleset builder and templates without `dev` or the back-merge."
-acceptance = ["A `main-only` profile builds its rulesets and templates with no dev branch"]
 
 [[tasks]]
 id = "daily-update-prs-run"

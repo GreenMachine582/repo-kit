@@ -108,7 +108,8 @@ def apply(
     settings_diff = _without_missing_base(repo_root, config, before.settings, say)
     to_create = [r for r in before.rulesets.rulesets if r.state is State.MISSING]
     to_update = [r for r in before.rulesets.rulesets if r.state is State.DRIFTED]
-    if not (settings_diff.changes or to_create or to_update):
+    to_delete = [r for r in before.rulesets.rulesets if r.state is State.STALE]
+    if not (settings_diff.changes or to_create or to_update or to_delete):
         say("Nothing that can be applied yet.")
         return 1
     if not confirm(f"Apply these changes to {target}?"):
@@ -134,6 +135,12 @@ def apply(
     for r in to_update:
         update = partial(setup.update_ruleset, live_ids[r.name], built[r.name])
         steps.append(("update", f"ruleset `{r.name}`", update))
+    # Last, once what replaces them is in place: only rk's own (`repo-kit: …`) rulesets get here,
+    # and the backup above holds each in full.
+    for r in to_delete:
+        steps.append(
+            ("delete", f"ruleset `{r.name}`", partial(setup.delete_ruleset, live_ids[r.name]))
+        )
     for verb, what, write in steps:
         try:
             write()
@@ -171,7 +178,8 @@ def run_github(
     if not (repo_root / REPO_CONFIG_NAME).is_file():
         raise RkError(
             f"no {REPO_CONFIG_NAME} in {repo_root}: the rulesets and settings are built from it. "
-            "Switch to a branch that has it (`git switch dev`), or adopt repo-kit with `rk install`"
+            "Switch to a branch that has it (the default branch), or adopt repo-kit with "
+            "`rk install`"
         )
     config = load_repo_config(repo_root)
     files.require_engine_not_behind(config, say)

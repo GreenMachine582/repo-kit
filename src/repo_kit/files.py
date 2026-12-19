@@ -94,6 +94,23 @@ PR_TITLE_TEXT = {
     ),
 }
 
+# The same rule, worded for a profile that cuts no releases (live), which has no changelog.
+PR_TITLE_TEXT_NO_RELEASES = {
+    **PR_TITLE_TEXT,
+    "not-conventional": (
+        "PR titles are **not** Conventional Commits: write a plain sentence, such as "
+        "`Add the backup job`. The merge commit carries the title, so a plain sentence keeps one "
+        "conventional line per change in the history of what went live. GitHub suggests a "
+        "one-commit PR's subject as its title, so rewrite it."
+    ),
+}
+
+
+def pr_title_text(config: RepoConfig) -> str:
+    """The PR-title paragraph for the repo's `[checks].pr_title` and profile."""
+    table = PR_TITLE_TEXT if config.releases else PR_TITLE_TEXT_NO_RELEASES
+    return table[config.checks.pr_title]
+
 
 def extra_files_json(config: RepoConfig) -> str:
     """The `extra-files` key of the release-please package, as JSON text that continues the line
@@ -134,7 +151,7 @@ def template_variables(
         "ref": ref_sha or f"v{config.version}",
         "ref_note": f" # v{config.version}" if ref_sha else "",
         "commit_header_max": str(config.checks.commit_header_max),
-        "pr_title_rule": PR_TITLE_TEXT[config.checks.pr_title],
+        "pr_title_rule": pr_title_text(config),
         "version": config.version,
         "profile": config.profile,
         "project_name": config.project.name or repo,
@@ -143,7 +160,7 @@ def template_variables(
         "default_base": config.default_base,
         "release_branch": config.release_branch,
         # Where `release.yml` merges a release back to; empty turns the back-merge off.
-        "back_merge_into": config.default_base if config.release.back_merge else "",
+        "back_merge_into": config.default_base if config.back_merges else "",
         # Quoted as JSON, which YAML reads as a double-quoted string, so any label name is safe.
         "conflict_label": json.dumps(config.update_prs.conflict_label),
         "owner": owner,
@@ -284,6 +301,7 @@ def _load_blocks(
 
 
 def layers_for(config: RepoConfig) -> list[str]:
+    # Each profile carries its own release files (or, for live, none).
     layers = ["common", f"profiles/{config.profile}"]
     if config.extras.use_local_gth:
         layers.append("extras/use-local-gth")
@@ -508,7 +526,6 @@ def _plan_blocks(
     """One plan for a file's blocks: refused if any block is, else every block in one write."""
     old_blocks = entry.get("blocks") if entry else None
     recorded: dict[str, Any] = old_blocks if isinstance(old_blocks, dict) else {}
-    # A recorded block whose template has gone is left alone, in the file and in the lock.
     new_blocks: dict[str, Any] = dict(recorded)
     text = current or ""
     touched: list[str] = []
@@ -516,6 +533,26 @@ def _plan_blocks(
     update_diffs: list[str] = []
     refuse_diffs: list[str] = []
     adopted = False
+
+    # A recorded block whose template has gone (a profile switch, or a layer turned off) is
+    # stripped when unedited, like a removed managed file; an edited one is refused and kept.
+    wanted_names = {block.name for block in template.blocks}
+    for name in sorted(set(recorded) - wanted_names):
+        span = find_block(text, template.path, name)
+        if span is None:
+            del new_blocks[name]
+            continue
+        old = recorded[name]
+        sha = old.get("sha256") if isinstance(old, dict) else None
+        if not force and digest(block_inner(text, span)) != sha:
+            refused.append(
+                f"{name} block is no longer a template, but was edited by hand: delete it or "
+                "restore it, then re-run"
+            )
+            continue
+        text = _strip_block(text, template.path, name)
+        del new_blocks[name]
+        touched.append(f"{name} block removed")
 
     for block in template.blocks:
         wanted = bodies[block.name]

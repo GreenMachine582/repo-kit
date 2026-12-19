@@ -760,6 +760,16 @@ def latest_tag(root: Path) -> str | None:
     return proc.stdout.strip() or None
 
 
+def merged_ref(root: Path, branch: str) -> str | None:
+    """Where `branch` is, for `prune_after_merge`: `origin/<branch>` as last fetched, else the
+    local branch, else None. Nothing is fetched."""
+    for ref in (f"refs/remotes/origin/{branch}", f"refs/heads/{branch}"):
+        proc = git.run(["rev-parse", "--verify", "--quiet", ref], root, check=False)
+        if proc.returncode == 0:
+            return ref
+    return None
+
+
 # The commit types that make a release worth cutting: what release-please lists for users.
 RELEASE_TYPES = ("feat", "fix")
 
@@ -797,9 +807,10 @@ def release_due_warning(count: int, every: int, planned: bool, tag: str | None) 
 
 
 def release_warnings(loaded: Loaded, file: TaskFile) -> list[Warn]:
-    """`release_due` for the repo. Asks git nothing when it's off or a release is planned."""
+    """`release_due` for the repo. Asks git nothing when it's off, a release is planned, or the
+    profile cuts no releases (live)."""
     every = loaded.config.release_every
-    if every <= 0 or planned_release(file):
+    if not loaded.releases or every <= 0 or planned_release(file):
         return []
     tag = latest_tag(loaded.root)
     warn = release_due_warning(feat_fix_since(loaded.root, tag), every, False, tag)
@@ -822,10 +833,16 @@ def _older_than(when: date | None, days: int, today: date) -> int | None:
 
 
 def stale_warnings(
-    snap: Snapshot, config: TasksConfig, today: date, released: Callable[[str], bool]
+    snap: Snapshot,
+    config: TasksConfig,
+    today: date,
+    released: Callable[[str], bool],
+    on_branch: str = "",
 ) -> list[Warn]:
-    """`stale_task`, `idle_claim` and `prune_after_release`. `released(task_id)` answers whether
-    the commit that set a done or dropped task's status is in the latest release."""
+    """`stale_task`, `idle_claim`, and `prune_after_release` or `prune_after_merge`.
+    `released(task_id)` answers whether the commit that set a done or dropped task's status has
+    shipped: in the latest release, or, with `on_branch` (a repo without releases), on that
+    branch. Each code keeps one meaning, so a reader of `--json` never has to ask which."""
     file = snap.file
     needed = {d for t in file.tasks if t.status in ("open", "blocked") for d in t.depends_on}
     warns: list[Warn] = []
@@ -857,14 +874,24 @@ def stale_warnings(
                     )
                 )
         elif state in ("done", "dropped") and task.id not in needed and released(task.id):
-            warns.append(
-                Warn(
-                    "prune_after_release",
-                    f"task `{task.id}` is {state} and a release has shipped it: remove it from "
-                    "the task file",
-                    task.id,
+            if on_branch:
+                warns.append(
+                    Warn(
+                        "prune_after_merge",
+                        f"task `{task.id}` is {state} and that is merged to {on_branch}: remove it "
+                        "from the task file",
+                        task.id,
+                    )
                 )
-            )
+            else:
+                warns.append(
+                    Warn(
+                        "prune_after_release",
+                        f"task `{task.id}` is {state} and a release has shipped it: remove it "
+                        "from the task file",
+                        task.id,
+                    )
+                )
     return warns
 
 
@@ -1097,6 +1124,10 @@ class Loaded:
     present: bool
     validation: Validation | None
     errors: tuple[Problem, ...]
+    # From the profile: whether the repo cuts releases, and the branch a merge lands on. Without
+    # releases (live), a done task ships when it's on that branch, not in a tag.
+    releases: bool = True
+    default_base: str = "dev"
 
     @property
     def file(self) -> TaskFile:
@@ -1110,27 +1141,39 @@ def load(cwd: Path) -> Loaded:
     """Find and validate the task file for the repo at `cwd`. With no `[tasks]` table and no file,
     `present` is False and nothing is wrong; a `[tasks]` table that points at a missing file is."""
     root = git.toplevel(cwd)
-    config = load_repo_config(root).tasks
+    repo_config = load_repo_config(root)
+    config = repo_config.tasks
     path = root / config.file
+
+    def loaded(present: bool, validation: Validation | None, errors: tuple[Problem, ...]) -> Loaded:
+        return Loaded(
+            root,
+            config,
+            path,
+            present,
+            validation,
+            errors,
+            releases=repo_config.releases,
+            default_base=repo_config.default_base,
+        )
+
     if not path.is_file():
         if has_repo_config_table(root, "tasks"):
             problem = Problem(
                 "task_file_missing", f"`[tasks].file` points at {config.file}, which doesn't exist"
             )
-            return Loaded(root, config, path, False, None, (problem,))
-        return Loaded(root, config, path, False, None, ())
+            return loaded(False, None, (problem,))
+        return loaded(False, None, ())
     try:
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
-        return Loaded(
-            root, config, path, True, None, (Problem("bad_toml", f"{config.file}: {exc}"),)
-        )
+        return loaded(True, None, (Problem("bad_toml", f"{config.file}: {exc}"),))
 
     def exists(entry: str) -> bool:
         return (root / entry).exists()
 
     result = parse_text(text, config.file, exists)
-    return Loaded(root, config, path, True, result, result.errors)
+    return loaded(True, result, result.errors)
 
 
 def task_dict(task: Task, snap: Snapshot) -> dict[str, Any]:
@@ -1255,18 +1298,22 @@ def _snap(loaded: Loaded, offline: bool, only: set[str] | None = None) -> tuple[
 
 def _derived_warnings(loaded: Loaded, snap: Snapshot, today: date | None = None) -> list[Warn]:
     """The warnings git and GitHub give: shipped but not marked done, stale, idle, or prunable."""
-    tag: list[str | None] = []  # looked up once, and only if a done or dropped task needs it
+    # What a status commit must be in to have shipped: the latest tag, or, in a repo that cuts no
+    # releases (live), the branch merges land on. Looked up once, and only if a task needs it.
+    ref: list[str | None] = []
+    on_branch = "" if loaded.releases else loaded.default_base
 
     def released(task_id: str) -> bool:
         sha = snap.status_commits.get(task_id)
         if sha is None:
             return False
-        if not tag:
-            tag.append(latest_tag(loaded.root))
-        return tag[0] is not None and _released(loaded.root, sha, tag[0])
+        if not ref:
+            ref.append(merged_ref(loaded.root, on_branch) if on_branch else latest_tag(loaded.root))
+        return ref[0] is not None and _released(loaded.root, sha, ref[0])
 
     today = today or datetime.now(UTC).date()
-    return [*shipped_warnings(snap), *stale_warnings(snap, loaded.config, today, released)]
+    stale = stale_warnings(snap, loaded.config, today, released, on_branch)
+    return [*shipped_warnings(snap), *stale]
 
 
 def _prs_fields(snap: Snapshot) -> dict[str, Any]:

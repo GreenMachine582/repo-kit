@@ -42,6 +42,7 @@ from repo_kit.credentials import (
     Sops,
     SopsCli,
     apps_for,
+    deploy_secret_problems,
     environment_branch,
     key_fingerprint,
     load_credentials,
@@ -117,11 +118,15 @@ def configure(
             say=say,
         )
 
-    names = " and ".join(app.name for app in apps)
-    say(
-        f"rk can't check {names} are installed on this repo: confirm it at {INSTALLATIONS_URL}, "
-        "then run the update-prs caller with dry-run ticked to confirm the credentials work."
-    )
+    _configure_deploy(setup, repo_config, repo_secrets, changed=changed, dry_run=dry_run, say=say)
+
+    if apps:
+        names = " and ".join(app.name for app in apps)
+        say(
+            f"rk can't check {names} are installed on this repo: confirm it at "
+            f"{INSTALLATIONS_URL}, then run the update-prs caller with dry-run ticked to confirm "
+            "the credentials work."
+        )
     say("Rulesets and repo settings aren't part of configure: run `rk github apply` (needs admin).")
 
 
@@ -192,6 +197,34 @@ def _configure_key(
                 f"deleted repo-level secret {secret}, which any pushed branch could read "
                 f"(environment {environment} holds the key now)"
             )
+
+
+def _configure_deploy(
+    setup: RepoSetup,
+    repo_config: RepoConfig,
+    repo_secrets: set[str],
+    *,
+    changed: list[str],
+    dry_run: bool,
+    say: Callable[[str], None],
+) -> None:
+    """`[deploy].environment` (live): create it, or restrict it, so only the default branch may
+    use it. Its secrets are the repo's own: rk names the ones to move and never writes a value."""
+    environment = repo_config.deploy.environment
+    if not environment:
+        return
+    branch = repo_config.default_base
+    allowed = setup.environment_branches(environment)
+    if allowed != [branch]:
+        verb, done = ("create", "created") if allowed is None else ("restrict", "restricted")
+        if dry_run:
+            say(f"would {verb} environment {environment}, usable only from branch {branch}")
+        else:
+            setup.ensure_environment(environment, branch)
+            changed.append(f"{done} environment {environment}, usable only from branch {branch}")
+    env_secrets = set(setup.environment_secret_names(environment)) if allowed is not None else set()
+    for problem in deploy_secret_problems(repo_config, env_secrets, repo_secrets):
+        say(f"deploy: {problem}")
 
 
 def run_configure(cwd: Path, *, changed: list[str], dry_run: bool, replace_key: bool) -> None:
@@ -436,6 +469,10 @@ def base_branch_missing(repo_root: Path, config: RepoConfig) -> bool:
     base, release = config.default_base, config.release_branch
     if git.remote_branch_exists(repo_root, base):
         return False
+    if base == release:  # main-only and live: the one branch can't be made from another
+        raise RkError(
+            f"origin has no `{base}`: the {config.profile} profile needs it, so push it first"
+        )
     if not git.remote_branch_exists(repo_root, release):
         raise RkError(
             f"origin has neither `{base}` nor `{release}`: the {config.profile} profile creates "
@@ -471,6 +508,8 @@ def retarget_prs(
     run that was declined or cut short can be finished by running install again.
     """
     base, release = config.default_base, config.release_branch
+    if base == release:
+        return  # main-only and live: every PR belongs on the one branch
     prs = [pr for pr in github.list_open_prs() if pr.base_ref == release and pr.head_ref != base]
     if not prs:
         return

@@ -116,7 +116,9 @@ The same for every repo on rk, so a lead session behaves the same in each:
    task the result changes, and runs `rk tasks render`. `shipped_not_marked` points at merged tasks still open.
 4. **Prune:** after a release is cut, the lead removes the `done` and `dropped` tasks that release shipped, and any
    phase left empty. A task another one still `depends_on` stays until that one goes too. `prune_after_release`
-   points at the rest. The CHANGELOG, the merged PRs and git history keep the record.
+   points at the rest. The CHANGELOG, the merged PRs and git history keep the record. A `live` repo cuts no
+   releases: a task is pruned once it's marked done on `main` (`prune_after_merge`), and the merged PRs and `main`'s
+   history keep the record.
 
 Done tasks stay in the file until the release, so `depends_on` keeps resolving and the release PR shows what it
 ships. Between releases the rendered view already holds open work only.
@@ -135,6 +137,7 @@ since the latest tag reach `[tasks].release_every` (default 5, `0` turns it off)
 - While such a task is open, the warning stays quiet, so it fires once a cycle.
 - Like the other warnings, it never fails `rk tasks check` or CI. In CI's shallow checkout there's no tag to count
   from, so it stays quiet there.
+- A `live` repo never gets it: nothing is released there, and `release_every` isn't a key it may set.
 
 ## Staleness
 
@@ -154,6 +157,11 @@ Two warnings use them, each with a `[tasks]` setting ([configuration.md](configu
 `prune_after_release` is the third: a `done` or `dropped` task whose `status` line was committed before the latest
 tag reachable from `HEAD` (`git describe --tags`), and that no open or blocked task depends on. With no tags it never
 fires.
+
+In a `live` repo, which cuts no releases (a hand tag changes nothing here), `prune_after_merge` takes its place: the same task, once its `status` commit is
+on `main` (`origin/main` as last fetched, else the local `main`; nothing is fetched). A task marked done on a branch
+whose PR hasn't merged doesn't warn yet. The two codes never change meaning, so a reader of `--json` can tell them
+apart.
 
 All three are warnings: they never fail `rk tasks check` or CI. In a shallow clone, as in CI, `git blame` dates the
 oldest lines to the clone's boundary commit, so the worst case is a missing warning, never a false one.

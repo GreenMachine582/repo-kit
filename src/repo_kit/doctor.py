@@ -41,6 +41,7 @@ from repo_kit.credentials import (
     SopsCli,
     apps_for,
     conflict_copy_warning,
+    deploy_secret_problems,
     environment_branch,
     key_fingerprint,
     load_credentials,
@@ -431,7 +432,7 @@ def check_rk_path(uv: engine.Uv, which: Callable[[str], str | None] = shutil.whi
 
 
 def check_commit_signing(repo_root: Path, config: RepoConfig) -> Check:
-    """With `[rulesets].require_signatures`, the dev and main rulesets refuse unsigned commits, so
+    """With `[rulesets].require_signatures`, the long-lived branches refuse unsigned commits, so
     a PR made from this machine can't merge unless git signs what it commits here."""
     label = "commit signing"
     if not config.rulesets.require_signatures:
@@ -439,7 +440,8 @@ def check_commit_signing(repo_root: Path, config: RepoConfig) -> Check:
     if (git.config_get(repo_root, "commit.gpgsign") or "").lower() != "true":
         return _warn(
             "commit-signing",
-            f"{label}: git doesn't sign commits here, and dev and main require signed commits",
+            f"{label}: git doesn't sign commits here, and "
+            f"{' and '.join(config.long_lived_branches)} require signed commits",
             "a PR with an unsigned commit can't merge: set up a signing key, then\n"
             "`git config --global commit.gpgsign true` (and `gpg.format ssh` for an SSH key)",
         )
@@ -508,6 +510,13 @@ def check_enrolment(
                 for name, _color, _desc in bootstrap.label_specs(config.update_prs)
                 if name not in labels
             ]
+        elif not config.releases:
+            checks.append(
+                _skip(
+                    f"app-{app.name}", f"{app.name}: the {config.profile} profile cuts no releases"
+                )
+            )
+            continue
         client_id = variables.get(app.client_id_variable)
         found = credentials.get(app.key) if credentials else None
         wanted = found.client_id if found else ""
@@ -572,6 +581,49 @@ def check_enrolment(
                 label += ", key fingerprint matches"
             checks.append(_ok(f"app-{app.name}", label))
     return checks
+
+
+def check_deploy_environment(setup: RepoSetup, config: RepoConfig) -> Check | None:
+    """`[deploy]` (live): the environment exists, only the default branch may use it, and its
+    secrets are in it, not at repo level. None when the repo has no `[deploy]`."""
+    environment = config.deploy.environment
+    if not environment:
+        return None
+    branch = config.default_base
+    try:
+        branches = setup.environment_branches(environment)
+        env_secrets = (
+            set(setup.environment_secret_names(environment)) if branches is not None else set()
+        )
+        repo_secrets = set(setup.secret_names())
+    except RkError as exc:
+        return _warn(
+            "deploy-environment", f"deploy: can't read environment {environment}", str(exc)
+        )
+    if branches is None:
+        return _fail(
+            "deploy-environment",
+            f"deploy: environment {environment} is missing",
+            "run `rk configure`",
+        )
+    if branches != [branch]:
+        return _fail(
+            "deploy-environment",
+            f"deploy: environment {environment} allows {', '.join(branches) or 'every branch'}, "
+            f"not only branch {branch}",
+            "run `rk configure`",
+        )
+    problems = deploy_secret_problems(config, env_secrets, repo_secrets)
+    if problems:
+        return _warn(
+            "deploy-environment",
+            f"deploy: environment {environment} (branch {branch} only), secrets to move",
+            "\n".join(problems),
+        )
+    held = f", holding {', '.join(config.deploy.secrets)}" if config.deploy.secrets else ""
+    return _ok(
+        "deploy-environment", f"deploy: environment {environment} (branch {branch} only){held}"
+    )
 
 
 def check_github(setup: RepoSetup, config: RepoConfig) -> Check:
@@ -731,6 +783,9 @@ def doctor(
             checks.append(_skip("app-enrolment", "App enrolment", "origin isn't on GitHub"))
         else:
             checks += check_enrolment(setup, config, credentials)
+            deploy_check = check_deploy_environment(setup, config)
+            if deploy_check:
+                checks.append(deploy_check)
 
     if setup is not None:
         checks.append(

@@ -1,0 +1,22 @@
+# How `rk sync` treats each file in this layer. See docs/shared-files.md.
+# Each key is the path in the consumer repo. `source` is the template file here, when it differs.
+# A block file lists its blocks instead: name = template file, in the order they are appended.
+
+# A trunk-only repo that releases: one protected `main`, and release-please cuts releases on it.
+# pull-requests.md, chained-prs.md, release.yml, release-please.json and
+# release-please-manifest.json are the dev-main profile's, word for word (a unit test keeps them in
+# step); with one branch, `${back_merge_into}` is always empty.
+[files."CONTRIBUTING.md"]
+mode = "block"
+blocks = { branches = "contributing/branches.md", pull-requests = "contributing/pull-requests.md", chained-prs = "contributing/chained-prs.md", releasing = "contributing/releasing.md" }
+
+[files.".github/workflows/release.yml"]
+mode = "managed"
+
+[files."release-please-config.json"]
+mode = "managed"
+source = "release-please.json"
+
+[files.".release-please-manifest.json"]
+mode = "seeded"
+source = "release-please-manifest.json"

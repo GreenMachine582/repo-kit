@@ -78,6 +78,7 @@ same code:
 | `rk check commit-msg <file>` | Checks one message file. Run by the `commit-msg` hook | 1 to stop the commit |
 | `rk check pre-commit` | Checks the staged task file against the staged `[tasks].render` file. Run by the `pre-commit` hook | 1 to stop the commit |
 | `rk check pr-title <title> [--author <login>]` | Checks a title against `[checks].pr_title`. With `--author dependabot[bot]` any title passes | 1 if it breaks the rule |
+| `rk commit --message-file <file> [--path <p> ...]` | Checks the message with the same rule, stages each path, then commits the message byte for byte. `--message -` reads it from stdin. See [api.md](api.md#which-commands) | 1 if refused |
 
 ### The hooks
 
@@ -128,7 +129,8 @@ runs in every caller either way, and passes when there is no task file, so calle
 ## `release.yml`
 
 Wraps the release-please action. `dev-main` repos get this caller, managed by `rk sync`
-(`.github/workflows/release.yml`):
+(`.github/workflows/release.yml`), and so do `main-only` repos, with `back-merge-into: ""` (one branch, nothing to
+merge back into). `live` repos cut no releases and get no `release.yml` ([below](#going-live-on-live)):
 
 ```yaml
 on:
@@ -170,9 +172,40 @@ may create `v*` tags. Runs in a repo queue one behind another and are never canc
    - On a conflict, or a refusal, the run fails and its summary says how to recover: open a PR from `main` to `dev`
      and merge it with a merge commit.
 
+### Releasing on `main-only`
+
+There is no release branch: release-please keeps `chore(main): release X.Y.Z` open on `main`, worked out from the
+commits merged since the last tag.
+
+1. Feature PRs into `main` show that each change was reviewed and passed its checks. Merging one releases nothing.
+2. release-please works out the version and writes the changelog in its PR.
+3. That PR runs the full checks, like any PR into `main`: it is opened by gth-release-bot, so the workflows run on
+   it. A repo whose CI keeps slow jobs for release candidates (as repo-kit's own `ci.yml` does) tells that PR by its
+   head branch, `release-please--…`, never by its base, which every PR shares.
+4. A maintainer merges it. That merge is the release approval (not a deployment approval).
+5. gth-release-bot tags `vX.Y.Z` and publishes the GitHub Release. It is the only actor that may create `v*` tags,
+   and its environment, with the key, is restricted to `main`.
+
+### Going live on `live`
+
+A `live` repo's `main` is what runs, so there is nothing to release: no `release.yml`, no release-please files, no
+tags or tags ruleset, no changelog, and no gth-release-bot ([configuration.md](configuration.md#profiles)).
+
+1. Feature PRs into `main` pass their checks, **on a head that is up to date with `main`**: the `repo-kit: main`
+   ruleset is strict. update-prs merges `main` into ready PRs when it moves, so they stay mergeable.
+2. A maintainer merges one. That merge is the approval to deploy it.
+3. What runs follows `main`: the repo's own deploy workflow on a push to `main`, or a system that pulls it (Flux, a
+   cron job). rk doesn't write that workflow. `[deploy].environment` gives it an environment only `main` may use,
+   for its secrets ([configuration.md](configuration.md#deploy)).
+4. To roll back, open a revert PR into `main` and merge it like any other. `main` is never force-pushed, reset or
+   deleted, so what runs is always a commit on it.
+
+Done tasks follow the same rule: one is prunable once the commit that marked it done is on `main`
+(`prune_after_merge`), and `release_due` never warns ([tasks.md](tasks.md#staleness)).
+
 ### `release-please-config.json` and the manifest
 
-`dev-main` repos get both from `rk sync`:
+`dev-main` and `main-only` repos get both from `rk sync`:
 
 - **`release-please-config.json`** is managed. Only `release-type` (`[project].release_type`), `package-name`
   (`[project].name`) and `extra-files` (`[project].extra_files`) vary, so the version-bump rules are identical in
