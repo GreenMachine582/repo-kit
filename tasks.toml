@@ -126,6 +126,7 @@ phase = "trunk-only"
 owner = "lead"
 priority = 1
 size = "m"
+status = "done"
 summary = """
 HomeLab isn't driven by releases: a merge to `main` is what goes live. main-only's no-release mode was only dev-main
 minus files, so `live` replaces it, and `[release].enabled` goes before it ships: the profile alone decides releases.
