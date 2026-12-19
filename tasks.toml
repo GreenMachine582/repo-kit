@@ -24,6 +24,15 @@ title = "1.0: rk as the agent API, 1.0"
 order = 10
 done_when = "the API is frozen and MC's own repos are managed by rk."
 
+[phases.trunk-only]
+title = "Trunk-only repos: the main-only profile"
+order = 8
+summary = """
+For repos with one long-lived branch: HomeLab (whose `dev` is already gone) and homelab-cluster, then repo-kit itself.
+`main-only` is opt-in; dev-main stays the default. The profile ships in 0.9.0, and each repo switches after that.
+"""
+done_when = "HomeLab, homelab-cluster and repo-kit are on main-only, and `rk github diff` matches on each."
+
 [phases.future]
 title = "🔭 Future"
 order = 99
@@ -83,7 +92,106 @@ acceptance = [
   "The open-pr skill and docs/api.md use it",
 ]
 
+# --- Trunk-only repos ------------------------------------------------------------------------
+
+[[tasks]]
+id = "main-only-profile"
+title = "main-only profile, for a trunk-only flow"
+type = "feat"
+phase = "trunk-only"
+owner = "lead"
+priority = 1
+size = "m"
+summary = """
+An opt-in second profile: one long-lived `main`, every PR into it, releases off unless `[release].enabled`. dev-main
+stays the default and unchanged. Also: rk's own stale rulesets are deleted by `rk github apply` after asking, and
+repo-kit's CI tells a release candidate by its head branch.
+"""
+acceptance = [
+  "`profile = \"main-only\"` builds one `repo-kit: main` ruleset, settings with default branch main, and its own CONTRIBUTING blocks",
+  "`[release].enabled` (default: on for dev-main, off for main-only) adds release.yml, the release-please files, the releasing block, the tags ruleset and gth-release-bot; never a back-merge",
+  "`rk install --profile main-only` creates no dev and retargets nothing",
+  "A dev-main repo switched by hand and `rk sync` loses the files and blocks main-only lacks, unless edited",
+  "`rk github diff` shows rk's unbuilt `repo-kit: …` rulesets as stale, and `apply` deletes them only after a yes",
+  "docs/adoption.md has the switch and the HomeLab and homelab-cluster steps",
+]
+
+[[tasks]]
+id = "switch-homelab"
+title = "Switch HomeLab to main-only (its dev is already gone)"
+type = "chore"
+phase = "trunk-only"
+owner = "you"
+depends_on = ["main-only-profile"]
+summary = """
+After 0.9.0: follow docs/adoption.md#homelab. Decide whether it keeps releases (`[release] enabled = true`).
+"""
+acceptance = [
+  "HomeLab is on main-only at 0.9.0 or later, and `rk github diff` matches",
+  "`repo-kit: dev` is deleted, and gth-pr-bot's environment is on main",
+]
+
+[[tasks]]
+id = "adopt-homelab-cluster"
+title = "Adopt homelab-cluster on main-only"
+type = "chore"
+phase = "trunk-only"
+owner = "you"
+depends_on = ["main-only-profile"]
+summary = "After 0.9.0: follow docs/adoption.md#homelab-cluster, then add it to [fleet.repos]."
+acceptance = [
+  "homelab-cluster has had one `rk bootstrap --profile main-only`, and `rk github diff` matches",
+  "Its old `main` ruleset is deleted, and it is in [fleet.repos]",
+]
+
+[[tasks]]
+id = "repo-kit-main-only"
+title = "Move repo-kit itself to main-only"
+type = "chore"
+phase = "trunk-only"
+owner = "lead"
+depends_on = ["main-only-profile"]
+summary = """
+After 0.9.0 ships and repo-kit is upgraded to it (its CI runs the pinned engine, and 0.8.0 doesn't know main-only).
+One PR: `.repo-kit.toml` to main-only with `[release] enabled = true`, release-self.yml without the back-merge,
+ci.yml's push branches, CLAUDE.md (PRs into main, `rk check commits origin/main..HEAD`), and the docs and skills that
+say `dev`. Then the owner's steps in apply-repo-kit-main-only.
+"""
+acceptance = [
+  "An audit of `@dev`, `refs/heads/dev` and `ref: dev` in repo-kit, its consumers, the plugin marketplace source and README install lines finds nothing left",
+  "`rk sync --check` passes on main-only, and the PR into dev merges green",
+]
+
+[[tasks]]
+id = "apply-repo-kit-main-only"
+title = "Apply repo-kit's switch to main-only and delete dev"
+type = "chore"
+phase = "trunk-only"
+owner = "you"
+depends_on = ["repo-kit-main-only"]
+acceptance = [
+  "Open PRs are retargeted to main; `rk github apply` sets main as default and deletes `repo-kit: dev`",
+  "`rk configure` moves gth-pr-bot's environment to main, then dev is deleted",
+  "The first `chore(main): release` runs the Windows and starters jobs, tags, and makes no back-merge",
+]
+
 # --- Future ----------------------------------------------------------------------------------
+
+[[tasks]]
+id = "dev-deleted-on-merge"
+title = "Keep dev from being deleted by delete-on-merge via the admin bypass"
+type = "fix"
+phase = "future"
+owner = "lead"
+summary = """
+HomeLab#66 (dev → main) merged on 2026-12-18 with delete_branch_on_merge on, and GitHub deleted `dev` although
+`repo-kit: dev` has a deletion rule: the merge ran as the owner, whose admin bypass let the delete through. Any
+dev-main repo's release PR can do the same.
+"""
+acceptance = [
+  "A dev-main repo's dev survives the merge of a dev → main PR by an admin",
+  "`rk doctor` FAILs when origin lacks the profile's default base, naming the recovery",
+]
 
 [[tasks]]
 id = "use-local-gth-extra"
@@ -130,15 +238,6 @@ summary = """
 Confirm the key and installation before storing, if a stdlib-only way to sign the App's JWT turns up.
 """
 acceptance = ["`rk configure` confirms the App key and installation before it stores them"]
-
-[[tasks]]
-id = "main-only-profile"
-title = "main-only profile, for a trunk-only flow"
-type = "feat"
-phase = "future"
-owner = "lead"
-summary = "Only if a repo ever needs it: ruleset builder and templates without `dev` or the back-merge."
-acceptance = ["A `main-only` profile builds its rulesets and templates with no dev branch"]
 
 [[tasks]]
 id = "daily-update-prs-run"
