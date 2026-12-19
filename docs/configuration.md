@@ -19,7 +19,7 @@ profile = "dev-main"              # or "main-only" or "live": one trunk, `main` 
 
 [project]
 name = "greentechhub-core"
-release_type = "python"           # release-please release type
+release_type = "python"           # a release-please release type: python, node, simple, ...; others are errors
 extra_files = [                   # other files release-please bumps: its `extra-files` (see below)
   { path = "src/greentechhub_core/version.py" },
   { type = "toml", path = ".repo-kit.toml", jsonpath = "$.version" },
