@@ -289,7 +289,7 @@ def test_apply_on_live_makes_main_strict_and_deletes_dev_and_tags(clone, github)
 
     assert code == 0, said
     assert setup.writes == [
-        "settings default_branch",
+        "settings default_branch,delete_branch_on_merge",
         "ruleset update repo-kit: main",
         "ruleset delete repo-kit: dev",
         "ruleset delete repo-kit: tags",
@@ -318,7 +318,10 @@ def test_apply_on_main_only_deletes_dev_and_keeps_tags(clone, github):
     code, _changed, said = apply(work, config, setup)
 
     assert code == 0, said
-    assert setup.writes == ["settings default_branch", "ruleset delete repo-kit: dev"]
+    assert setup.writes == [
+        "settings default_branch,delete_branch_on_merge",
+        "ruleset delete repo-kit: dev",
+    ]
     assert "repo-kit: tags" in {r["name"] for r in setup.ruleset_list}
 
 
@@ -339,7 +342,7 @@ def test_a_refused_delete_reports_what_already_changed(clone, github):
 
     message = str(caught.value)
     assert message.startswith("couldn't delete ruleset `repo-kit: dev`: gh: Not Found")
-    assert "  - updated repo settings: default_branch" in message
+    assert "  - updated repo settings: default_branch, delete_branch_on_merge" in message
     assert "backed up the previous settings and rulesets to" in message
 
 

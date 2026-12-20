@@ -36,7 +36,9 @@ def test_happy_path_removes_everything(finished, make_ctx):
         f"removed {path / '.venv'}",
         f"removed worktree {path}",
         "deleted local branch feat/x",
+        "deleted origin/feat/x",
     ]
+    assert "feat/x" not in git(local, "branch", "-r")
 
 
 def test_merged_branch_deleted_from_origin_is_not_unpushed(finished, clone, make_ctx):
@@ -347,3 +349,51 @@ def test_a_head_merged_through_another_pr_finishes_despite_a_stale_pr(clone, mak
 
     done(make_ctx(local), "feat/x")
     assert not path.exists()
+
+
+def origin_has(origin, branch):
+    return bool(git(origin, "branch", "--list", branch))
+
+
+def test_a_merged_branch_loses_its_remote_copy_too(finished, origin, make_ctx):
+    local, _path = finished
+    assert origin_has(origin, "feat/x")
+    done(make_ctx(local), "feat/x")
+    assert not origin_has(origin, "feat/x")
+
+
+def test_a_branch_inside_its_base_loses_its_remote_copy(clone, origin, make_ctx, github):
+    local = clone("local")
+    path = start(make_ctx(local), "feat/x", no_setup=True)
+    commit(path, "x.txt", message="feat: add x")
+    sync(make_ctx(path))
+    github.add_pr("feat/x", state="closed", head_sha="0" * 40)  # a stale PR
+    other = clone("other")
+    git(other, "switch", "-q", "dev")
+    git(other, "merge", "-q", "--no-edit", "origin/feat/x")
+    git(other, "push", "-q", "origin", "HEAD:dev")
+    done(make_ctx(local), "feat/x")
+    assert not origin_has(origin, "feat/x")
+    assert origin_has(origin, "dev")
+
+
+def test_an_override_never_deletes_the_remote_copy(finished, origin, make_ctx, github):
+    local, path = finished
+    github.prs.clear()
+    github.add_pr("feat/x")  # open: only --allow-unmerged lets it through
+    done(make_ctx(local), "feat/x", allow_unmerged=True)
+    assert not path.exists()
+    assert origin_has(origin, "feat/x")
+
+
+def test_a_failed_remote_delete_is_a_note_not_an_error(finished, make_ctx, monkeypatch):
+    local, path = finished
+    monkeypatch.setattr(
+        git_module, "delete_remote_branch", lambda *a, **k: git_module.PushResult(False, "gone")
+    )
+    said: list[str] = []
+    ctx = replace(make_ctx(local), say=said.append)
+    done(ctx, "feat/x")
+    assert not path.exists()
+    assert "deleted origin/feat/x" not in ctx.changed
+    assert any("origin/feat/x wasn't deleted" in line for line in said)
