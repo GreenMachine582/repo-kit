@@ -832,6 +832,21 @@ def _older_than(when: date | None, days: int, today: date) -> int | None:
     return age if age > days else None
 
 
+def _prunable(snap: Snapshot, released: Callable[[str], bool]) -> set[str]:
+    """The done or dropped, shipped tasks that can be removed together. A task stays out while
+    any task outside the set depends on it, so removing the set never leaves an unknown
+    dependency. A fixed point: drop such members, then look again."""
+    file = snap.file
+    prunable = {
+        t.id for t in file.tasks if snap.states.get(t.id) in ("done", "dropped") and released(t.id)
+    }
+    while True:
+        held = {d for t in file.tasks if t.id not in prunable for d in t.depends_on}
+        if not prunable & held:
+            return prunable
+        prunable -= held
+
+
 def stale_warnings(
     snap: Snapshot,
     config: TasksConfig,
@@ -844,7 +859,7 @@ def stale_warnings(
     shipped: in the latest release, or, with `on_branch` (a repo without releases), on that
     branch. Each code keeps one meaning, so a reader of `--json` never has to ask which."""
     file = snap.file
-    needed = {d for t in file.tasks if t.status in ("open", "blocked") for d in t.depends_on}
+    prunable = _prunable(snap, released)
     warns: list[Warn] = []
     for task in file.tasks:
         state = snap.states.get(task.id)
@@ -873,7 +888,7 @@ def stale_warnings(
                         task.id,
                     )
                 )
-        elif state in ("done", "dropped") and task.id not in needed and released(task.id):
+        elif task.id in prunable:
             if on_branch:
                 warns.append(
                     Warn(
