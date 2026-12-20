@@ -29,6 +29,18 @@ def envelope(
     }
 
 
+def tolerate_unencodable() -> None:
+    """Make stdout and stderr replace what the console can't encode, instead of raising.
+
+    A Windows console may be cp1252, and titles or file text can hold `→` and the like.
+    JSON output stays valid: the replacement lands inside a string.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(errors="replace")
+
+
 def emit(doc: dict[str, Any], say: Callable[[str], None] = print) -> None:
     say(json.dumps(doc, indent=2, ensure_ascii=False))
 
