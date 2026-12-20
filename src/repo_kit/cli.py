@@ -1072,6 +1072,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    output.tolerate_unencodable()
     args = build_parser().parse_args(argv)
     unattended.set_flag(args.unattended)
     try:
