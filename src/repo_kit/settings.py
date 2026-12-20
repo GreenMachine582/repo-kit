@@ -18,7 +18,7 @@ NOT_VISIBLE = "(not visible: needs admin)"
 
 
 def build(config: RepoConfig) -> dict[str, Any]:
-    """The settings for either profile (only the default branch differs): what
+    """The settings for the profile (the default branch, and `delete_branch_on_merge`, differ): what
     `PATCH /repos/{o}/{r}` takes, plus
     `immutable_releases`, which has its own endpoint (see `github.GhCliGitHub`)."""
     return {
@@ -27,7 +27,9 @@ def build(config: RepoConfig) -> dict[str, Any]:
         "allow_merge_commit": True,
         "allow_squash_merge": False,
         "allow_rebase_merge": False,
-        "delete_branch_on_merge": True,
+        # Off in dev-main: merging `dev` into `main` would delete `dev`, since an admin's merge
+        # bypasses its ruleset's deletion rule. `rk wt done` deletes a finished branch instead.
+        "delete_branch_on_merge": config.profile != "dev-main",
         "allow_update_branch": True,
         "allow_auto_merge": True,
         # The merge commit is titled "Merge pull request #N from …", with the PR title as its body.
