@@ -11,7 +11,7 @@ the factory was first sketched; creating and adopting repos lives here, next to 
 | `python-service` | A FastAPI service with `GET /healthz`, and a `Dockerfile` on `python:3.12-slim` (amd64 and arm64) |
 
 Each passes its own `ruff check`, `ruff format --check`, `mypy` and `pytest` once rendered, and has a `ci.yml` (which
-also runs `pip-audit` on the locked dependencies, from a `pip-audit` dev dependency) whose
+also audits the locked dependencies with `uvx pip-audit`, which is not added to them) whose
 job is named `test`, the check the branch rulesets require.
 
 ## Rendering
