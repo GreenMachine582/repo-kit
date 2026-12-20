@@ -330,3 +330,20 @@ def test_an_old_merged_pr_of_a_reused_branch_name_does_not_count(finished, make_
     refresh_pr(github, path)  # the new PR for the new work merged
     done(make_ctx(local), "feat/x")
     assert not path.exists()
+
+
+def test_a_head_merged_through_another_pr_finishes_despite_a_stale_pr(clone, make_ctx, github):
+    """The branch's own PR is closed at an older head, but its head reached dev another way."""
+    local = clone("local")
+    path = start(make_ctx(local), "feat/x", no_setup=True)
+    old_head = commit(path, "x.txt", message="feat: add x")
+    commit(path, "y.txt", message="feat: add y")
+    sync(make_ctx(path))
+    github.add_pr("feat/x", state="closed", head_sha=old_head)
+    other = clone("other")
+    git(other, "switch", "-q", "dev")
+    git(other, "merge", "-q", "--no-edit", "origin/feat/x")
+    git(other, "push", "-q", "origin", "HEAD:dev")
+
+    done(make_ctx(local), "feat/x")
+    assert not path.exists()

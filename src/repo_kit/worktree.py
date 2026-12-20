@@ -789,7 +789,7 @@ def done(
         if (
             not allow_unmerged
             and not (pr and _pr_finishes(ctx.main, branch, pr))
-            and not (pr is None and _nothing_beyond_base(ctx.main, branch, config))
+            and not _nothing_beyond_base(ctx.main, branch, config)
         ):
             if pr is None:
                 what = "no PR was found"
