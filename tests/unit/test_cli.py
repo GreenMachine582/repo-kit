@@ -278,3 +278,43 @@ def test_fleet_sync_has_no_writing_mode(capsys):
         main(["fleet", "sync"])
     assert exc.value.code == 2
     assert "--check" in capsys.readouterr().err
+
+
+def _cp1252_stdout(monkeypatch):
+    import io
+    import sys
+
+    raw = io.BytesIO()
+    monkeypatch.setattr(
+        sys, "stdout", io.TextIOWrapper(raw, encoding="cp1252", errors="strict", write_through=True)
+    )
+    return raw
+
+
+def test_main_prints_unencodable_text_without_raising(monkeypatch):
+    raw = _cp1252_stdout(monkeypatch)
+
+    def handler(args) -> int:
+        print("Issue → task import")
+        return 0
+
+    from repo_kit import cli
+
+    parser = cli.build_parser()
+    args = parser.parse_args(["tasks", "list", "--offline"])
+    args.handler = handler
+    monkeypatch.setattr(parser, "parse_args", lambda argv: args)
+    monkeypatch.setattr(cli, "build_parser", lambda: parser)
+    assert main(["tasks", "list", "--offline"]) == 0
+    assert raw.getvalue().decode("cp1252").strip() == "Issue ? task import"
+
+
+def test_json_stays_valid_on_a_cp1252_console(monkeypatch):
+    import json
+
+    from repo_kit import output
+
+    raw = _cp1252_stdout(monkeypatch)
+    output.tolerate_unencodable()
+    output.emit({"title": "Issue → task import"})
+    assert json.loads(raw.getvalue().decode("cp1252")) == {"title": "Issue ? task import"}

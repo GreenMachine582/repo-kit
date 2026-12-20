@@ -140,6 +140,39 @@ def test_prune_after_release_only_when_released():
     assert stale_warnings(s, TasksConfig(), TODAY, lambda _: False) == []
 
 
+CHAIN = """schema = 1
+
+[[tasks]]
+id = "base"
+title = "Base"
+type = "feat"
+status = "done"
+
+[[tasks]]
+id = "top"
+title = "Top"
+type = "feat"
+status = "done"
+depends_on = ["base"]
+"""
+
+
+def chain_snap():
+    file = parse_text(CHAIN, "tasks.toml").file
+    assert file is not None
+    return Snapshot(file, {"base": "done", "top": "done"}, {}, True, "", {})
+
+
+def test_unreleased_dependent_holds_back_its_released_dependency():
+    warns = stale_warnings(chain_snap(), TasksConfig(), TODAY, lambda task_id: task_id == "base")
+    assert warns == []
+
+
+def test_both_are_warned_once_both_are_released():
+    warns = stale_warnings(chain_snap(), TasksConfig(), TODAY, lambda _: True)
+    assert sorted(w.task for w in warns) == ["base", "top"]
+
+
 @pytest.mark.parametrize(
     ("count", "every", "planned", "due"),
     [
