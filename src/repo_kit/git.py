@@ -190,6 +190,15 @@ def remote_branch_exists(cwd: Path, branch: str, remote: str = "origin") -> bool
     return ref_exists(cwd, f"refs/remotes/{remote}/{branch}")
 
 
+def remote_has_branch(cwd: Path, branch: str, remote: str = "origin") -> bool | None:
+    """Whether `remote` has `branch` right now, from `git ls-remote`. None when it can't be
+    asked (offline, no access): the caller falls back to the last fetch."""
+    proc = run(["ls-remote", "--exit-code", "--heads", remote, branch], cwd, check=False)
+    if proc.returncode == 0:
+        return True
+    return False if proc.returncode == 2 else None
+
+
 def create_remote_branch(cwd: Path, branch: str, start_ref: str, remote: str = "origin") -> None:
     """Create `branch` on the remote at `start_ref`. A plain push, so it never moves a branch
     that is already there."""

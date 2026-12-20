@@ -460,13 +460,25 @@ def check_commit_signing(repo_root: Path, config: RepoConfig) -> Check:
 
 
 def check_base_branch(repo_root: Path, config: RepoConfig) -> Check:
+    """FAIL when origin lacks the profile's base branch. Asks origin, not just the last fetch:
+    GitHub deletes a merged PR's head branch, and the tracking ref of a `dev` it deleted stays
+    until the next `git fetch --prune`."""
     base = config.default_base
-    if git.remote_branch_exists(repo_root, base):
-        return _ok("base-branch", f"base branch: origin/{base} exists (as of the last fetch)")
+    live = git.remote_has_branch(repo_root, base)
+    if live is True or (live is None and git.remote_branch_exists(repo_root, base)):
+        return _ok(
+            "base-branch",
+            f"base branch: origin/{base} exists"
+            + (" (as of the last fetch)" if live is None else ""),
+        )
     return _fail(
         "base-branch",
-        f"base branch: origin/{base} missing (as of the last fetch)",
-        "`git fetch` if it was created elsewhere; otherwise `rk install` creates it",
+        f"base branch: origin/{base} missing" + (" (as of the last fetch)" if live is None else ""),
+        f"GitHub deletes a merged PR's head branch, so merging `{base}` into "
+        f"`{config.release_branch}` can take `{base}` with it. Recreate it from "
+        f"`{config.release_branch}` with `rk install` "
+        "(a plain push, never forced), then `git fetch --prune`; `rk github apply` restores it as "
+        "the default branch if the repo's default moved",
     )
 
 

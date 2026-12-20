@@ -419,6 +419,7 @@ def test_fresh_clone_fails_and_points_to_install(clone, github, user_config, tmp
 
 def test_missing_base_branch_fails(adopted, origin, github, user_config, tmp_path):
     work, setup, _said = adopted
+    git(origin, "branch", "-D", "dev")
     git(work, "update-ref", "-d", "refs/remotes/origin/dev")
 
     (base,) = find(run(work, github, setup, user_config, tmp_path), "base branch")
@@ -495,3 +496,17 @@ def test_a_repo_still_on_the_rotated_out_key_is_named_as_such(
     (bot,) = find(checks, "gth-release-bot: older key")
     assert "still holds the key `rk secrets rotate` replaced" in bot.detail
     assert "run `rk configure --replace-key`" in bot.detail
+
+
+def test_base_branch_deleted_on_origin_fails_even_with_a_stale_tracking_ref(
+    adopted, origin, github, user_config, tmp_path
+):
+    """GitHub deleted `dev` when a dev to main PR merged: the local origin/dev is still there."""
+    work, setup, _said = adopted
+    git(origin, "branch", "-D", "dev")
+    assert git(work, "rev-parse", "--verify", "refs/remotes/origin/dev")
+
+    (base,) = find(run(work, github, setup, user_config, tmp_path), "base branch")
+
+    assert base.status is Status.FAIL
+    assert "rk install" in base.detail
