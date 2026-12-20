@@ -29,6 +29,12 @@ dev-main stays the default. Both ship in 0.9.0, and each repo switches after tha
 """
 done_when = "HomeLab and homelab-cluster are on live, repo-kit is on main-only, and `rk github diff` matches on each."
 
+[phases.v0-10]
+title = "0.10: small fixes and pip-audit"
+order = 9
+summary = "The first release from main: small fixes found while switching to trunk-only, and pip-audit in the starters."
+done_when = "every task below is merged and 0.10.0 is released from main with no back-merge."
+
 [phases.future]
 title = "🔭 Future"
 order = 99
@@ -45,27 +51,6 @@ phase = "v0-6"
 owner = "you"
 status = "blocked"
 blocked_reason = "the MC container doesn't exist yet"
-
-# --- 0.7 -------------------------------------------------------------------------------------
-
-[[tasks]]
-id = "wt-done-head-in-base"
-title = "rk wt done finishes a branch whose head is in its base, even with a PR"
-type = "fix"
-phase = "future"
-owner = "lead"
-priority = 3
-size = "s"
-summary = """
-feat/upgrade-installs-engine (#111) was refused: its head (8d4bbbb) reached dev through a later PR, but because a
-PR exists and doesn't contain that head, `_nothing_beyond_base` is never consulted, so the override was needed.
-"""
-acceptance = [
-  "A branch whose head is an ancestor of its base is finished without --allow-unmerged, whether or not a PR exists",
-  "An open PR with commits not in the base is still refused",
-  "Unpushed and uncommitted-change refusals are unchanged",
-  "A scenario test covers a branch whose PR is stale but whose head merged through another PR",
-]
 
 # --- Trunk-only repos ------------------------------------------------------------------------
 
@@ -148,6 +133,7 @@ title = "Move repo-kit itself to main-only"
 type = "chore"
 phase = "trunk-only"
 owner = "lead"
+status = "done"
 depends_on = ["main-only-profile"]
 summary = """
 After 0.9.0 ships and repo-kit is upgraded to it (its CI runs the pinned engine, and 0.8.0 doesn't know main-only).
@@ -173,14 +159,71 @@ acceptance = [
   "The first `chore(main): release` runs the Windows and starters jobs, tags, and makes no back-merge",
 ]
 
-# --- Future ----------------------------------------------------------------------------------
+# --- 0.10 ------------------------------------------------------------------------------------
+
+[[tasks]]
+id = "tasks-list-windows-encoding"
+title = "rk output survives a Windows console that can't encode it"
+type = "fix"
+phase = "v0-10"
+owner = "lead"
+priority = 1
+summary = """
+`rk tasks list` crashed with UnicodeEncodeError on a cp1252 console: `_finish` (tasks.py) prints the title
+"Issue → task import" and Python's default stdout encoding can't encode `→`. Any rk command that prints task titles,
+PR titles or file text can do the same.
+"""
+acceptance = [
+  "rk's console output never raises UnicodeEncodeError: unencodable characters are replaced, not fatal",
+  "`--json` output stays valid JSON on such a console",
+  "A test runs a command that prints `→` with stdout set to cp1252 and passes",
+]
+
+[[tasks]]
+id = "prune-warning-dependents"
+title = "Prune warnings wait for every task that depends on the one they name"
+type = "fix"
+phase = "v0-10"
+owner = "lead"
+priority = 2
+summary = """
+`stale_warnings` only counts the `depends_on` of open and blocked tasks as needed. After 0.9.0 it said
+`main-only-profile` could be pruned, but `repo-kit-main-only` (done, not yet released) still depends on it, so
+removing it alone fails `unknown_dependency`. A task stays needed while any task that won't be pruned in the same
+pass depends on it.
+"""
+acceptance = [
+  "No prune_after_release or prune_after_merge for a task that a task outside the prunable set lists in depends_on",
+  "Once both tasks are prunable, both are warned, and removing them together passes `rk tasks check`",
+  "A unit test covers a done, unreleased dependent holding back its released dependency",
+]
+
+[[tasks]]
+id = "wt-done-head-in-base"
+title = "rk wt done finishes a branch whose head is in its base, even with a PR"
+type = "fix"
+phase = "v0-10"
+owner = "lead"
+priority = 2
+size = "s"
+summary = """
+feat/upgrade-installs-engine (#111) was refused: its head (8d4bbbb) reached dev through a later PR, but because a
+PR exists and doesn't contain that head, `_nothing_beyond_base` is never consulted, so the override was needed.
+"""
+acceptance = [
+  "A branch whose head is an ancestor of its base is finished without --allow-unmerged, whether or not a PR exists",
+  "An open PR with commits not in the base is still refused",
+  "Unpushed and uncommitted-change refusals are unchanged",
+  "A scenario test covers a branch whose PR is stale but whose head merged through another PR",
+]
 
 [[tasks]]
 id = "dev-deleted-on-merge"
 title = "Keep dev from being deleted by delete-on-merge via the admin bypass"
 type = "fix"
-phase = "future"
+phase = "v0-10"
 owner = "lead"
+priority = 2
 summary = """
 HomeLab#66 (dev → main) merged on 2026-12-18 with delete_branch_on_merge on, and GitHub deleted `dev` although
 `repo-kit: dev` has a deletion rule: the merge ran as the owner, whose admin bypass let the delete through. Any
@@ -190,6 +233,18 @@ acceptance = [
   "A dev-main repo's dev survives the merge of a dev → main PR by an admin",
   "`rk doctor` FAILs when origin lacks the profile's default base, naming the recovery",
 ]
+
+[[tasks]]
+id = "starters-pip-audit"
+title = "pip-audit in the Python starters' CI"
+type = "ci"
+phase = "v0-10"
+owner = "lead"
+priority = 3
+summary = "Dependency auditing is language-specific, so it belongs in the starters' own ci.yml, not in pr-checks."
+acceptance = ["Each Python starter's ci.yml runs pip-audit, and the rendered starter passes"]
+
+# --- Future ----------------------------------------------------------------------------------
 
 [[tasks]]
 id = "use-local-gth-extra"
@@ -296,15 +351,6 @@ phase = "future"
 owner = "lead"
 summary = "When a consumer or starter first has composite actions; none does yet (#104 review)."
 acceptance = ["pr-checks' zizmor job audits .github/actions when the repo has one"]
-
-[[tasks]]
-id = "starters-pip-audit"
-title = "pip-audit in the Python starters' CI"
-type = "ci"
-phase = "future"
-owner = "lead"
-summary = "Dependency auditing is language-specific, so it belongs in the starters' own ci.yml, not in pr-checks."
-acceptance = ["Each Python starter's ci.yml runs pip-audit, and the rendered starter passes"]
 
 [[tasks]]
 id = "more-managed-files"
