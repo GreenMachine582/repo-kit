@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.9.1](https://github.com/GreenMachine582/repo-kit/compare/v0.9.0...v0.9.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **cli:** replace unencodable characters in console output ([534464a](https://github.com/GreenMachine582/repo-kit/commit/534464a9b8da8afc4adab1e3e43477b27fa2e6bb))
+* **doctor:** ask origin whether the base branch exists ([abd0fd6](https://github.com/GreenMachine582/repo-kit/commit/abd0fd6e6bf6bc65f209680530637533d392ba15))
+* **settings:** keep merged branches in dev-main, delete them from wt done ([1e1d662](https://github.com/GreenMachine582/repo-kit/commit/1e1d6620894445dc5a2f93586eb6ba6154d9b899))
+* **tasks:** prune warnings wait for every task that depends on the one they name ([1d85194](https://github.com/GreenMachine582/repo-kit/commit/1d85194fe1834945b9dcb9dc2215c51d31bb5104))
+* **wt:** finish a branch whose head is already in its base, even with a PR ([af16868](https://github.com/GreenMachine582/repo-kit/commit/af1686885f559c88399e94326ec2e136fa73e2f4))
+
 ## [0.9.0](https://github.com/GreenMachine582/repo-kit/compare/v0.8.0...v0.9.0) (2026-12-19)
 
 
