@@ -29,11 +29,11 @@ dev-main stays the default. Both ship in 0.9.0, and each repo switches after tha
 """
 done_when = "HomeLab and homelab-cluster are on live, repo-kit is on main-only, and `rk github diff` matches on each."
 
-[phases.v0-10]
-title = "0.10: small fixes and pip-audit"
+[phases.v0-9-1]
+title = "0.9.1: small fixes and pip-audit"
 order = 9
 summary = "The first release from main: small fixes found while switching to trunk-only, and pip-audit in the starters."
-done_when = "every task below is merged and 0.10.0 is released from main with no back-merge."
+done_when = "every task below is merged and 0.9.1 is released from main with no back-merge."
 
 [phases.future]
 title = "🔭 Future"
@@ -159,14 +159,15 @@ acceptance = [
   "The first `chore(main): release` runs the Windows and starters jobs, tags, and makes no back-merge",
 ]
 
-# --- 0.10 ------------------------------------------------------------------------------------
+# --- 0.9.1 -----------------------------------------------------------------------------------
 
 [[tasks]]
 id = "tasks-list-windows-encoding"
 title = "rk output survives a Windows console that can't encode it"
 type = "fix"
-phase = "v0-10"
+phase = "v0-9-1"
 owner = "lead"
+status = "done"
 priority = 1
 summary = """
 `rk tasks list` crashed with UnicodeEncodeError on a cp1252 console: `_finish` (tasks.py) prints the title
@@ -183,8 +184,9 @@ acceptance = [
 id = "prune-warning-dependents"
 title = "Prune warnings wait for every task that depends on the one they name"
 type = "fix"
-phase = "v0-10"
+phase = "v0-9-1"
 owner = "lead"
+status = "done"
 priority = 2
 summary = """
 `stale_warnings` only counts the `depends_on` of open and blocked tasks as needed. After 0.9.0 it said
@@ -202,8 +204,9 @@ acceptance = [
 id = "wt-done-head-in-base"
 title = "rk wt done finishes a branch whose head is in its base, even with a PR"
 type = "fix"
-phase = "v0-10"
+phase = "v0-9-1"
 owner = "lead"
+status = "done"
 priority = 2
 size = "s"
 summary = """
@@ -221,8 +224,9 @@ acceptance = [
 id = "dev-deleted-on-merge"
 title = "Keep dev from being deleted by delete-on-merge via the admin bypass"
 type = "fix"
-phase = "v0-10"
+phase = "v0-9-1"
 owner = "lead"
+status = "done"
 priority = 2
 summary = """
 HomeLab#66 (dev → main) merged on 2026-12-18 with delete_branch_on_merge on, and GitHub deleted `dev` although
@@ -238,11 +242,28 @@ acceptance = [
 id = "starters-pip-audit"
 title = "pip-audit in the Python starters' CI"
 type = "ci"
-phase = "v0-10"
+phase = "v0-9-1"
 owner = "lead"
+status = "done"
 priority = 3
 summary = "Dependency auditing is language-specific, so it belongs in the starters' own ci.yml, not in pr-checks."
 acceptance = ["Each Python starter's ci.yml runs pip-audit, and the rendered starter passes"]
+
+[[tasks]]
+id = "apply-dev-main-keep-branches"
+title = "Turn off delete-on-merge on the dev-main repos"
+type = "chore"
+phase = "v0-9-1"
+owner = "you"
+depends_on = ["dev-deleted-on-merge"]
+summary = """
+#145 builds `delete_branch_on_merge = false` for dev-main, but nothing changes on GitHub until the owner applies it.
+After 0.9.1, upgrade each dev-main repo in [fleet.repos], then `rk github diff` and `rk github apply` there.
+"""
+acceptance = [
+  "Each dev-main repo is on 0.9.1 or later, and `rk github diff` matches with delete_branch_on_merge off",
+  "The next dev → main release PR merges and dev is still there",
+]
 
 # --- Future ----------------------------------------------------------------------------------
 
