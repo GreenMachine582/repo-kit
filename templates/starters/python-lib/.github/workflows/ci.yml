@@ -33,3 +33,6 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run mypy
       - run: uv run pytest
+      - run: |
+          uv export --locked --no-emit-project --no-hashes -o audit-requirements.txt
+          uvx pip-audit --disable-pip --no-deps -r audit-requirements.txt
