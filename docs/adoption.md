@@ -168,7 +168,7 @@ Flux pulls `main`, so it goes to `live` with no `[deploy]`: no workflow holds a 
 [WARN] override in use: CHANGELOG.md is unmanaged
 [OK]   plugin: repo-kit is in .claude/settings.json
 [OK]   commit signing: git signs commits here (ssh)
-[OK]   base branch: origin/dev exists (as of the last fetch)
+[OK]   base branch: origin/dev exists
 [OK]   gth-pr-bot: labels, Client ID variable present, private key in environment gth-pr-bot (branch dev only), key fingerprint matches
 [OK]   gth-release-bot: Client ID variable present, private key in environment gth-release-bot (branch main only), key fingerprint matches
 [SKIP] Apps installed and token mint
@@ -210,7 +210,7 @@ If doctor can't start (not a git repo, no `origin`), the envelope has `ok` false
 | rk on PATH | WARN: the first `rk` on PATH isn't the one `uv tool install` put in `uv tool dir --bin`, such as an activated venv shadowing it; the detail names both paths. JSON id `rk-path`. Skipped when there is no uv or no uv-installed rk |
 | Overrides | WARN: each `unmanaged` file. A file that is a reusable workflow (it has a `workflow_call:` trigger) is OK instead: a caller never is one, so the override can only be repo-kit's own, where the callers' paths are the workflows themselves |
 | Plugin | WARN: `.claude/settings.json` lacks the repo-kit marketplace or plugin (`rk install`) |
-| Base branch | FAIL: origin has no profile base branch (`rk install`) |
+| Base branch | FAIL: origin has no profile base branch, asked live with `git ls-remote` (the last fetch when origin can't be reached). The detail names the recovery: `rk install` recreates it from the release branch |
 | gth-pr-bot, gth-release-bot | FAIL, per App: a label (gth-pr-bot only), the Client ID variable, the App's environment or the key secret in it is missing, the environment lets in another branch than its own, the key is still a repo-level secret that any pushed branch can read ([github-app.md](github-app.md#where-the-keys-live)), or the variable isn't the credentials file's Client ID (`rk configure`); or the key fingerprint variable names another key than the credentials file's, so the secret holds an older key (`rk configure --replace-key`). WARN: the secret is set but its fingerprint variable is missing, so rk can't tell which key it holds (`rk configure --replace-key`). gth-pr-bot is skipped when update-prs is disabled, and gth-release-bot in a `live` repo, which cuts no releases |
 | Deploy environment | `live` with `[deploy]` only. FAIL: the environment is missing, or a branch other than `main` may use it (`rk configure`). WARN: a `[deploy].secrets` name is a repo-level secret, or missing from the environment; the detail names the `gh secret` commands. JSON id `deploy-environment` |
 | Repo settings and rulesets | WARN: a setting or a `repo-kit: …` ruleset is missing or differs from the config, with the same lines as `rk github diff` (`rk github apply`); or the API can't be read |
