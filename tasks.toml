@@ -167,6 +167,7 @@ title = "rk output survives a Windows console that can't encode it"
 type = "fix"
 phase = "v0-10"
 owner = "lead"
+status = "done"
 priority = 1
 summary = """
 `rk tasks list` crashed with UnicodeEncodeError on a cp1252 console: `_finish` (tasks.py) prints the title
@@ -185,6 +186,7 @@ title = "Prune warnings wait for every task that depends on the one they name"
 type = "fix"
 phase = "v0-10"
 owner = "lead"
+status = "done"
 priority = 2
 summary = """
 `stale_warnings` only counts the `depends_on` of open and blocked tasks as needed. After 0.9.0 it said
@@ -204,6 +206,7 @@ title = "rk wt done finishes a branch whose head is in its base, even with a PR"
 type = "fix"
 phase = "v0-10"
 owner = "lead"
+status = "done"
 priority = 2
 size = "s"
 summary = """
@@ -223,6 +226,7 @@ title = "Keep dev from being deleted by delete-on-merge via the admin bypass"
 type = "fix"
 phase = "v0-10"
 owner = "lead"
+status = "done"
 priority = 2
 summary = """
 HomeLab#66 (dev → main) merged on 2026-12-18 with delete_branch_on_merge on, and GitHub deleted `dev` although
@@ -240,9 +244,26 @@ title = "pip-audit in the Python starters' CI"
 type = "ci"
 phase = "v0-10"
 owner = "lead"
+status = "done"
 priority = 3
 summary = "Dependency auditing is language-specific, so it belongs in the starters' own ci.yml, not in pr-checks."
 acceptance = ["Each Python starter's ci.yml runs pip-audit, and the rendered starter passes"]
+
+[[tasks]]
+id = "apply-dev-main-keep-branches"
+title = "Turn off delete-on-merge on the dev-main repos"
+type = "chore"
+phase = "v0-10"
+owner = "you"
+depends_on = ["dev-deleted-on-merge"]
+summary = """
+#145 builds `delete_branch_on_merge = false` for dev-main, but nothing changes on GitHub until the owner applies it.
+After 0.10.0, upgrade each dev-main repo in [fleet.repos], then `rk github diff` and `rk github apply` there.
+"""
+acceptance = [
+  "Each dev-main repo is on 0.10.0 or later, and `rk github diff` matches with delete_branch_on_merge off",
+  "The next dev → main release PR merges and dev is still there",
+]
 
 # --- Future ----------------------------------------------------------------------------------
 

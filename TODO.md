@@ -37,11 +37,7 @@ The first release from main: small fixes found while switching to trunk-only, an
 
 Done when every task below is merged and 0.10.0 is released from main with no back-merge.
 
-- [ ] **(lead)** rk output survives a Windows console that can't encode it
-- [ ] **(lead)** Prune warnings wait for every task that depends on the one they name
-- [ ] **(lead)** rk wt done finishes a branch whose head is in its base, even with a PR
-- [ ] **(lead)** Keep dev from being deleted by delete-on-merge via the admin bypass
-- [ ] **(lead)** pip-audit in the Python starters' CI
+- [ ] **(you)** Turn off delete-on-merge on the dev-main repos
 
 ## 🔭 Future
 
