@@ -786,6 +786,16 @@ def done(
         problems: list[Problem] = []
         pr = ctx.github.pr_for_branch(branch)
         config = load_repo_config(wt.path)
+        # Only a branch that finished on its own merits loses its remote copy: no override, and
+        # its PR merged or its head already in the base.
+        delete_remote = (
+            not (allow_unmerged or discard_changes or delete_unpushed)
+            and branch not in (config.default_base, *config.long_lived_branches)
+            and bool(
+                (pr and pr.merged and _pr_finishes(ctx.main, branch, pr))
+                or _nothing_beyond_base(ctx.main, branch, config)
+            )
+        )
         if (
             not allow_unmerged
             and not (pr and _pr_finishes(ctx.main, branch, pr))
@@ -888,6 +898,12 @@ def done(
         # PR's commits live on its base), which `-d` can't see from the main checkout's HEAD.
         git.branch_delete(ctx.main, branch, force=True)
         ctx.changed.append(f"deleted local branch {branch}")
+        if delete_remote and git.remote_branch_exists(ctx.main, branch):
+            gone = git.delete_remote_branch(ctx.main, branch)
+            if gone.ok:
+                ctx.changed.append(f"deleted origin/{branch}")
+            else:
+                ctx.say(f"note: origin/{branch} wasn't deleted (already gone?): {gone.detail}")
     return DoneResult(branch, wt.path if present else None)
 
 

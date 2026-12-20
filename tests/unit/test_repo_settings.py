@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from repo_kit.config import RepoConfig
 from repo_kit.rulesets import State
 from repo_kit.settings import NOT_VISIBLE, build, changed_values, diff
@@ -13,13 +15,20 @@ def test_the_dev_main_settings_snapshot():
         "allow_merge_commit": True,
         "allow_squash_merge": False,
         "allow_rebase_merge": False,
-        "delete_branch_on_merge": True,
+        "delete_branch_on_merge": False,
         "allow_update_branch": True,
         "allow_auto_merge": True,
         "merge_commit_title": "MERGE_MESSAGE",
         "merge_commit_message": "PR_TITLE",
         "immutable_releases": True,
     }
+
+
+@pytest.mark.parametrize(
+    ("profile", "deletes"), [("dev-main", False), ("main-only", True), ("live", True)]
+)
+def test_only_dev_main_keeps_merged_branches(profile, deletes):
+    assert build(RepoConfig(profile=profile))["delete_branch_on_merge"] is deletes
 
 
 def live(**changes) -> dict:
