@@ -10,7 +10,8 @@ the factory was first sketched; creating and adopting repos lives here, next to 
 | `python-lib` | A Python library: `src/` layout, hatchling, strict mypy, one real test |
 | `python-service` | A FastAPI service with `GET /healthz`, and a `Dockerfile` on `python:3.12-slim` (amd64 and arm64) |
 
-Each passes its own `ruff check`, `ruff format --check`, `mypy` and `pytest` once rendered, and has a `ci.yml` whose
+Each passes its own `ruff check`, `ruff format --check`, `mypy` and `pytest` once rendered, and has a `ci.yml` (which
+also runs `pip-audit` on the locked dependencies, from a `pip-audit` dev dependency) whose
 job is named `test`, the check the branch rulesets require.
 
 ## Rendering
