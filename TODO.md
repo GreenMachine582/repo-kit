@@ -29,15 +29,24 @@ Done when HomeLab and homelab-cluster are on live, repo-kit is on main-only, and
 
 - [ ] **(you)** Switch HomeLab to live (its dev is already gone)
 - [ ] **(you)** Adopt homelab-cluster on live
-- [ ] **(lead)** Move repo-kit itself to main-only
 - [ ] **(you)** Apply repo-kit's switch to main-only and delete dev
+
+## 0.10: small fixes and pip-audit
+
+The first release from main: small fixes found while switching to trunk-only, and pip-audit in the starters.
+
+Done when every task below is merged and 0.10.0 is released from main with no back-merge.
+
+- [ ] **(lead)** rk output survives a Windows console that can't encode it
+- [ ] **(lead)** Prune warnings wait for every task that depends on the one they name
+- [ ] **(lead)** rk wt done finishes a branch whose head is in its base, even with a PR
+- [ ] **(lead)** Keep dev from being deleted by delete-on-merge via the admin bypass
+- [ ] **(lead)** pip-audit in the Python starters' CI
 
 ## 🔭 Future
 
 Registered, not planned. Each is picked up on its own, when pulled forward.
 
-- **(lead)** rk wt done finishes a branch whose head is in its base, even with a PR
-- **(lead)** Keep dev from being deleted by delete-on-merge via the admin bypass
 - **(lead)** use-local-gth extra: a managed scripts/use-local-gth.sh
 - **(lead)** More repo starters: web app, CLI, infra
 - **(lead)** Issue → task import (one-way)
@@ -48,7 +57,6 @@ Registered, not planned. Each is picked up on its own, when pulled forward.
 - **(lead)** Deterministic conflict handling
 - **(lead)** AI-assisted conflict resolution
 - **(lead)** zizmor also scans .github/actions
-- **(lead)** pip-audit in the Python starters' CI
 - **(lead)** More managed files as patterns repeat
 - **(lead)** Opt-in code-owner review in the rulesets, with a managed CODEOWNERS
 - **(lead)** Plugin PreToolUse hook backed by `rk hook pretool`: allow, ask or block
