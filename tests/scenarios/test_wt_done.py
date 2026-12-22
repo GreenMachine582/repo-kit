@@ -191,6 +191,17 @@ def test_refuses_the_main_checkout(clone, make_ctx):
         done(make_ctx(local), "main", allow_unmerged=True)
 
 
+def test_main_checkout_refusal_says_how_to_finish_by_hand(clone, make_ctx):
+    local = clone("local")
+    git(local, "switch", "-c", "chore/adopt")
+    with pytest.raises(RkError, match="main checkout") as caught:
+        done(make_ctx(local), "chore/adopt")
+    assert caught.value.code == "main_checkout"
+    assert "`git switch dev`" in str(caught.value)  # no .repo-kit.toml: the default base
+    assert "`git branch -d chore/adopt`" in str(caught.value)
+    assert git(local, "branch", "--show-current").strip() == "chore/adopt"
+
+
 # --- review findings: never delete work the checks couldn't see -----------------------------
 
 
