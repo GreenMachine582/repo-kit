@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.2](https://github.com/GreenMachine582/repo-kit/compare/v0.9.1...v0.9.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **wt:** say how to finish a branch checked out in the main checkout ([ba723c1](https://github.com/GreenMachine582/repo-kit/commit/ba723c1b4ae87f103dab6f1acb0cf5926e1bea1e))
+
 ## [0.9.1](https://github.com/GreenMachine582/repo-kit/compare/v0.9.0...v0.9.1) (2026-12-20)
 
 
