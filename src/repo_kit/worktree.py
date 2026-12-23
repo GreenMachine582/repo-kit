@@ -749,6 +749,21 @@ class DoneResult:
     removed_path: Path | None  # None: the directory was already gone
 
 
+def _main_checkout_message(main: Path, branch: str) -> str:
+    """The `main_checkout` refusal, with the plain git steps that finish the branch by hand."""
+    message = f"{branch} is checked out in the main checkout ({main}), which rk never removes"
+    try:
+        base = load_repo_config(main).default_base
+    except RkError:
+        return message
+    if branch == base:
+        return message
+    return (
+        f"{message}. To finish it there, switch back with `git switch {base}`, "
+        f"then delete it with `git branch -d {branch}`"
+    )
+
+
 def done(
     ctx: Context,
     branch: str | None = None,
@@ -765,10 +780,7 @@ def done(
                 code="no_worktree",
             )
         if wt.path.resolve() == ctx.main.resolve():
-            raise RkError(
-                f"{branch} is checked out in the main checkout, which rk never removes",
-                code="main_checkout",
-            )
+            raise RkError(_main_checkout_message(ctx.main, branch), code="main_checkout")
         if not _inside(wt.path, ctx.repo_root_dir):
             raise RkError(
                 f"the worktree for {branch} ({wt.path}) isn't under {ctx.repo_root_dir}, so rk "
