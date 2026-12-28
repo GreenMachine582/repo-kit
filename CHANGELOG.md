@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.10.0](https://github.com/GreenMachine582/repo-kit/compare/v0.9.1...v0.10.0) (2026-12-28)
+
+
+### Features
+
+* **memory:** index notes over budget instead of leaving them out ([06f648b](https://github.com/GreenMachine582/repo-kit/commit/06f648b8b18d303cae39e48b829b75666f9b21e8))
+* **memory:** limit a global note to a family of repos with repos: ([9a58d55](https://github.com/GreenMachine582/repo-kit/commit/9a58d556089d0b20952f8eb43c06840523459a7a))
+* **memory:** load the same memory layers into every Claude session ([9972d06](https://github.com/GreenMachine582/repo-kit/commit/9972d06cf544cd283182fe6d4abd9838884a67b5))
+
+
+### Bug Fixes
+
+* **memory:** keep the hook's text UTF-8 on Windows, and one bad note from blanking it ([0ff65ae](https://github.com/GreenMachine582/repo-kit/commit/0ff65ae04d29119250264fa73a2605587f2056c0))
+* **wt:** say how to finish a branch checked out in the main checkout ([ba723c1](https://github.com/GreenMachine582/repo-kit/commit/ba723c1b4ae87f103dab6f1acb0cf5926e1bea1e))
+
 ## [0.9.1](https://github.com/GreenMachine582/repo-kit/compare/v0.9.0...v0.9.1) (2026-12-20)
 
 
