@@ -449,3 +449,21 @@ acceptance = [
   "The budgets, tags and override rules live once, in rk's memory.py",
   "MC's own memory/ folder moves into the local or private root",
 ]
+
+[[tasks]]
+id = "test-unmerged-rk"
+title = "Try an unmerged branch's rk and plugin in a real Claude session"
+type = "feat"
+phase = "future"
+owner = "lead"
+summary = """
+The plugin's skills and hooks call the `rk` on PATH, which is the main checkout's install. A branch that adds an rk
+command (such as `rk memory` for the SessionStart hook) can only be tried live after it merges. Give the owner one
+step that starts a session on a worktree's own `rk` and plugin, so a branch is tested before the merge.
+"""
+acceptance = [
+  "One rk command (or a documented `claude` invocation) starts a session whose PATH puts the worktree's .venv rk first and loads the worktree's plugins/repo-kit (for example with --plugin-dir)",
+  "The main checkout's rk and the installed plugin are unchanged afterwards",
+  "Works on Windows: pathlib, argument lists, .venv/Scripts",
+  "docs/worktrees.md says how to test a branch live",
+]

@@ -58,6 +58,7 @@ Registered, not planned. Each is picked up on its own, when pulled forward.
 - **(lead)** Plugin PreToolUse hook backed by `rk hook pretool`: allow, ask or block
 - **(you)** Keep the local memory root in a private repo, cloned on each machine
 - **(lead)** Mission Control composes memory through `rk memory show --json`
+- **(lead)** Try an unmerged branch's rk and plugin in a real Claude session
 <!-- <<< repo-kit: tasks -->
 
 ## Decided (2026-11-30)
