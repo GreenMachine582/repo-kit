@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "rk/1/memory-check",
+  "title": "result of rk memory check",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "roots",
+    "layers"
+  ],
+  "properties": {
+    "roots": {
+      "$ref": "#/$defs/roots"
+    },
+    "layers": {
+      "description": "global, then each repos/<owner>-<name> folder",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/layer"
+      }
+    }
+  },
+  "$defs": {
+    "roots": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "plugin",
+        "local"
+      ],
+      "properties": {
+        "plugin": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "local": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "layer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repo",
+        "layer",
+        "budget",
+        "chars",
+        "files",
+        "dropped",
+        "skipped"
+      ],
+      "properties": {
+        "repo": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "layer": {
+          "enum": [
+            "global",
+            "repo"
+          ]
+        },
+        "budget": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "chars": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "dropped": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "skipped": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

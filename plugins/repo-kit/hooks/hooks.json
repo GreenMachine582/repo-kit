@@ -1,0 +1,17 @@
+{
+  "description": "Load repo-kit's memory layers (global, then this repo's) at the start of every session. See docs/memory.md.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "rk memory show --hook --plugin-root \"${CLAUDE_PLUGIN_ROOT}\"",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}

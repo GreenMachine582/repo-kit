@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "rk/1/memory-show",
+  "title": "result of rk memory show",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "repo",
+    "roots",
+    "layers",
+    "text"
+  ],
+  "properties": {
+    "repo": {
+      "description": "owner-name from origin or --repo; null outside a GitHub repo",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "roots": {
+      "$ref": "#/$defs/roots"
+    },
+    "layers": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/layer"
+      }
+    },
+    "text": {
+      "description": "exactly what the SessionStart hook prints",
+      "type": "string"
+    }
+  },
+  "$defs": {
+    "roots": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "plugin",
+        "local"
+      ],
+      "properties": {
+        "plugin": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "local": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "layer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "layer",
+        "budget",
+        "chars",
+        "files",
+        "dropped",
+        "skipped"
+      ],
+      "properties": {
+        "layer": {
+          "enum": [
+            "global",
+            "repo"
+          ]
+        },
+        "budget": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "chars": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "dropped": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "skipped": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

@@ -38,6 +38,8 @@ exit-code contract. Nothing needs scraping from text.
 | `rk check pr-title <title> --json` | [check-pr-title.json](../src/repo_kit/schemas/check-pr-title.json) |
 | `rk check pre-commit --json` | [check-pre-commit.json](../src/repo_kit/schemas/check-pre-commit.json) |
 | `rk new <name> --starter <kind> --json` | [new.json](../src/repo_kit/schemas/new.json) |
+| `rk memory show --json` | [memory-show.json](../src/repo_kit/schemas/memory-show.json) |
+| `rk memory check --json` | [memory-check.json](../src/repo_kit/schemas/memory-check.json) |
 | `rk commit (--message-file F \| --message -) [--path P ...] --json` | [commit.json](../src/repo_kit/schemas/commit.json) |
 
 `wt start`'s `result` has `branch`, `task` (the id when started with `--task`, else null), `path`, `base` and
@@ -168,6 +170,8 @@ The same codes apply without `--json`, where the message goes to stderr.
 | `repo_failed` | `fleet doctor`, `fleet sync`, `fleet upgrade`: one per repo whose row is FAIL | |
 | `repo_exists`, `dest_not_empty` | `new` | pick another name or folder |
 | `uv_missing` | `new` (exit 3) | |
+| `memory_unreadable`, `bad_argument` | `memory show`, `memory check`: a memory file isn't UTF-8, or `--repo` isn't `owner/name` | |
+| `memory_over_budget` | `memory check`: one per layer whose plugin notes are over its budget | |
 | `repo_unusable` | `fleet list` (one per repo that isn't its checkout) | |
 | `git_missing`, `gh_missing`, `bash_missing`, `fetch_failed`, `remote_unreachable` | any (exit 3) | |
 | `refused` | a refusal that has no code of its own yet | |
