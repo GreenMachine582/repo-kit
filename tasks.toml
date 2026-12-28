@@ -406,8 +406,8 @@ type = "feat"
 phase = "future"
 owner = "lead"
 summary = """
-Gives plain Claude sessions in an rk-managed repo the same guardrails MC's tool-policy gives its workers. Changes the
-plugin from skills only to skills plus one hook (docs/architecture.md). The hook stays a thin caller and the engine
+Gives plain Claude sessions in an rk-managed repo the same guardrails MC's tool-policy gives its workers. Adds a
+second hook to the plugin, next to the memory hook (docs/architecture.md). The hook stays a thin caller and the engine
 lives in rk (call, don't copy).
 """
 acceptance = [
@@ -416,4 +416,36 @@ acceptance = [
   "plugins/repo-kit declares the hook; plugin validation in CI covers it",
   "Unit tests cover each answer and rule order; works on Windows (pathlib, argument lists)",
   "docs/architecture.md and a new docs page describe the hook and its rules",
+]
+
+[[tasks]]
+id = "private-memory-repo"
+title = "Keep the local memory root in a private repo, cloned on each machine"
+type = "chore"
+phase = "future"
+owner = "you"
+summary = """
+The local memory root (`~/.claude/memory`, docs/memory.md) holds the private layers and is a plain folder on one
+machine. Make it a private GitHub repo, so every machine, and Mission Control's runner hosts, read the same notes.
+"""
+acceptance = [
+  "~/.claude/memory is a clone of a private repo, with the global/ and repos/<owner>-<name>/ layout",
+  "docs/memory.md says how to clone it on a new machine, or point RK_MEMORY_DIR at another clone",
+  "No private note is left in plugins/repo-kit/memory",
+]
+
+[[tasks]]
+id = "mission-control-reads-rk-memory"
+title = "Mission Control composes memory through `rk memory show --json`"
+type = "feat"
+phase = "future"
+owner = "lead"
+summary = """
+Mission Control's memory layers (its PR #42) read its own memory/ folder, in the same global/ and repos/ layout.
+Have it ask rk instead, so interactive sessions and MC's workers get one set of notes (call, don't copy).
+"""
+acceptance = [
+  "MC's runner takes the `text` of `rk memory show --repo <owner/name> --json` for an item's repo",
+  "The budgets, tags and override rules live once, in rk's memory.py",
+  "MC's own memory/ folder moves into the local or private root",
 ]

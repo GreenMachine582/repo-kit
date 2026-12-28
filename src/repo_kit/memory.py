@@ -1,0 +1,317 @@
+"""Layered memory for Claude sessions: what every session in every repo should know.
+
+A root holds `global/*.md`, loaded in every session, and `repos/<owner>-<name>/*.md`, loaded when
+the session's git `origin` is that repo. Two roots are read, both optional: the plugin's own
+`memory/` (public, shipped with the plugin) and the local one (`~/.claude/memory`, or
+`$RK_MEMORY_DIR`), which stays on the machine. The repo comes from `origin`, never from the path,
+so every clone and every worktree of a repo gets the same layer.
+
+Layers are appended global first, then repo; plugin before local within each. A local file with
+the same name as a plugin file replaces it, and a repo-layer file can drop global files for its
+repo with `overrides: [name, ...]` in its frontmatter. See docs/memory.md.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from repo_kit import git, output
+from repo_kit.errors import Problem, RkError
+
+ENV_DIR = "RK_MEMORY_DIR"
+ENV_PLUGIN_ROOT = "CLAUDE_PLUGIN_ROOT"
+# SessionStart caps injected text at 10,000 characters. The two budgets plus the tags and the
+# save rule stay under it.
+BUDGETS = {"global": 5000, "repo": 3600}
+LAYERS = ("global", "repo")
+Result = tuple[dict[str, Any], list[Problem]]
+
+SAVE_RULE = """\
+<memory-rules>
+These notes come from repo-kit's memory layers (docs/memory.md in repo-kit), not from this repo.
+A later layer, this repo's CLAUDE.md and CLAUDE.local.md win where they disagree with them.
+To save a lesson: one that holds in every repo goes in {local}/global/, one for this repo only in
+{local}/repos/{slug}/. One fact per file, a short name. Look for a file that already covers it
+first and update that one: never add a near-copy. A general rule safe to publish can be proposed
+for repo-kit's plugins/repo-kit/memory/global/ in a PR.
+</memory-rules>"""
+
+
+@dataclass(frozen=True)
+class Note:
+    layer: str  # "global" or "repo"
+    origin: str  # "plugin" or "local"
+    name: str  # the file name without `.md`
+    path: Path
+    body: str
+    overrides: tuple[str, ...] = ()
+
+    @property
+    def block(self) -> str:
+        tag = f'<memory layer="{self.layer}" source="{self.origin}:{self.name}">'
+        return f"{tag}\n{self.body}\n</memory>"
+
+
+@dataclass
+class Layer:
+    name: str
+    budget: int
+    notes: list[Note] = field(default_factory=list)
+    dropped: list[str] = field(default_factory=list)
+    skipped: list[str] = field(default_factory=list)  # left out by a repo file's `overrides`
+
+    @property
+    def chars(self) -> int:
+        return sum(len(n.block) + 1 for n in self.notes)
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "layer": self.name,
+            "budget": self.budget,
+            "chars": self.chars,
+            "files": [f"{n.origin}:{n.name}" for n in self.notes],
+            "dropped": self.dropped,
+            "skipped": self.skipped,
+        }
+
+
+@dataclass
+class Composition:
+    slug: str | None
+    roots: dict[str, Path | None]
+    layers: list[Layer]
+
+    def text(self, local: Path) -> str:
+        parts = [n.block for layer in self.layers for n in layer.notes]
+        for layer in self.layers:
+            if layer.dropped:
+                parts.append(
+                    f"<!-- rk memory: the {layer.name} layer is over its {layer.budget}-character "
+                    f"budget, so these were left out: {', '.join(layer.dropped)} -->"
+                )
+        if not parts:
+            return ""
+        slug = self.slug or "<owner>-<name>"
+        parts.append(SAVE_RULE.format(local=local.as_posix(), slug=slug))
+        return "\n".join(parts) + "\n"
+
+
+def local_root(env: Mapping[str, str] | None = None, home: Path | None = None) -> Path:
+    env = os.environ if env is None else env
+    if env.get(ENV_DIR):
+        return Path(env[ENV_DIR]).expanduser()
+    return (home or Path.home()) / ".claude" / "memory"
+
+
+def plugin_root(given: Path | None, env: Mapping[str, str] | None = None) -> Path | None:
+    """The plugin's `memory/`: from `--plugin-root`, else `$CLAUDE_PLUGIN_ROOT`, else none."""
+    env = os.environ if env is None else env
+    base = given or (Path(env[ENV_PLUGIN_ROOT]) if env.get(ENV_PLUGIN_ROOT) else None)
+    return base / "memory" if base else None
+
+
+def repo_slug(cwd: Path) -> str | None:
+    """`owner-name` from the `origin` of the repo at `cwd`; none outside a GitHub repo."""
+    try:
+        url = git.remote_url(cwd)
+    except (RkError, OSError):
+        return None
+    if not git.is_github_url(url):
+        return None
+    owner, name = git.parse_owner_repo(url)
+    return f"{owner}-{name}"
+
+
+def _split_frontmatter(text: str) -> tuple[dict[str, str], str]:
+    """A leading `---` block of `key: value` lines, and the rest: enough for `overrides`."""
+    if not text.startswith("---\n"):
+        return {}, text
+    end = text.find("\n---\n", 4)
+    if end == -1:
+        return {}, text
+    meta: dict[str, str] = {}
+    for line in text[4:end].splitlines():
+        key, sep, value = line.partition(":")
+        if sep and not line.startswith((" ", "\t")):
+            meta[key.strip()] = value.strip()
+    return meta, text[end + 5 :]
+
+
+def _names(value: str) -> tuple[str, ...]:
+    value = value.strip().removeprefix("[").removesuffix("]")
+    names = (v.strip().strip("\"'").removesuffix(".md") for v in value.split(","))
+    return tuple(n for n in names if n)
+
+
+def _read(path: Path, layer: str, origin: str) -> Note:
+    try:
+        text = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        raise RkError(f"{path}: not UTF-8 text", code="memory_unreadable") from exc
+    text = text.replace("\r\n", "\n").lstrip("﻿")
+    meta, body = _split_frontmatter(text)
+    return Note(layer, origin, path.stem, path, body.strip(), _names(meta.get("overrides", "")))
+
+
+def _folder(root: Path | None, layer: str, slug: str | None) -> Path | None:
+    if root is None:
+        return None
+    if layer == "global":
+        return root / "global"
+    return root / "repos" / slug if slug else None
+
+
+def _gather(roots: dict[str, Path | None], layer: str, slug: str | None) -> list[Note]:
+    """Plugin files, then local ones; a local file replaces a plugin file of the same name."""
+    by_name: dict[str, Note] = {}
+    order: list[str] = []
+    for origin, root in roots.items():
+        folder = _folder(root, layer, slug)
+        if folder is None or not folder.is_dir():
+            continue
+        for path in sorted(folder.glob("*.md")):
+            note = _read(path, layer, origin)
+            if note.name not in by_name:
+                order.append(note.name)
+            by_name[note.name] = note
+    return [by_name[n] for n in order]
+
+
+def compose(roots: dict[str, Path | None], slug: str | None) -> Composition:
+    repo_notes = _gather(roots, "repo", slug)
+    skip = {name for note in repo_notes for name in note.overrides}
+    layers = []
+    for name, notes in (("global", _gather(roots, "global", None)), ("repo", repo_notes)):
+        layer = Layer(name, BUDGETS[name])
+        for note in notes:
+            if name == "global" and note.name in skip:
+                layer.skipped.append(f"{note.origin}:{note.name}")
+            elif layer.dropped or layer.chars + len(note.block) + 1 > layer.budget:
+                layer.dropped.append(f"{note.origin}:{note.name}")
+            else:
+                layer.notes.append(note)
+        layers.append(layer)
+    return Composition(slug, roots, layers)
+
+
+def _roots(plugin: Path | None) -> dict[str, Path | None]:
+    return {"plugin": plugin_root(plugin), "local": local_root()}
+
+
+def _result(comp: Composition) -> dict[str, Any]:
+    return {
+        "repo": comp.slug,
+        "roots": {k: (v.as_posix() if v else None) for k, v in comp.roots.items()},
+        "layers": [layer.as_dict() for layer in comp.layers],
+    }
+
+
+def _resolve_slug(cwd: Path, repo: str | None) -> str | None:
+    if repo is None:
+        return repo_slug(cwd)
+    owner, sep, name = repo.partition("/")
+    if not (sep and owner and name and "/" not in name):
+        raise RkError(f"--repo takes owner/name, not {repo!r}", code="bad_argument")
+    return f"{owner}-{name}"
+
+
+def run_show(
+    cwd: Path, repo: str | None, plugin: Path | None, as_json: bool, hook: bool = False
+) -> int:
+    if hook:
+        return run_hook(plugin)
+    if as_json:
+
+        def work(changed: list[str], say: Callable[[str], None]) -> Result:
+            comp = compose(_roots(plugin), _resolve_slug(cwd, repo))
+            return {**_result(comp), "text": comp.text(local_root())}, []
+
+        return output.run_json("memory show", work)
+    comp = compose(_roots(plugin), _resolve_slug(cwd, repo))
+    text = comp.text(local_root())
+    print(text, end="")
+    for layer in comp.layers:
+        if layer.dropped:
+            print(
+                f"rk: memory: {layer.name} over budget, left out {layer.dropped}", file=sys.stderr
+            )
+    if not text:
+        print("rk: memory: no memory files found", file=sys.stderr)
+    return 0
+
+
+def run_hook(plugin: Path | None, stdin: Any = None) -> int:
+    """SessionStart: print the composed memory for the hook's `cwd`. Never fails the session."""
+    try:
+        raw = (stdin or sys.stdin).read()
+        data = json.loads(raw) if raw.strip() else {}
+        cwd = Path(data.get("cwd") or Path.cwd())
+        comp = compose(_roots(plugin), repo_slug(cwd))
+        print(comp.text(local_root()), end="")
+    except Exception as exc:  # noqa: BLE001 - a hook must never block a session
+        print(f"rk memory: {exc}", file=sys.stderr)
+    return 0
+
+
+def _check_roots(roots: dict[str, Path | None]) -> tuple[list[dict[str, Any]], list[Problem]]:
+    """Every layer each root can give: global, and each repo folder, against its budget."""
+    slugs = sorted(
+        {
+            p.name
+            for root in roots.values()
+            if root is not None and (root / "repos").is_dir()
+            for p in (root / "repos").iterdir()
+            if p.is_dir()
+        }
+    )
+    checked: list[dict[str, Any]] = []
+    problems: list[Problem] = []
+    for slug in [None, *slugs]:
+        comp = compose(roots, slug)
+        for layer in comp.layers:
+            if (layer.name == "repo") != (slug is not None):
+                continue  # global once, then each repo's own layer
+            entry = {"repo": slug, **layer.as_dict()}
+            checked.append(entry)
+            if layer.dropped:
+                where = f"repos/{slug}" if slug else "global"
+                problems.append(
+                    Problem(
+                        "memory_over_budget",
+                        f"{where}: over the {layer.budget}-character budget; left out "
+                        f"{', '.join(layer.dropped)}",
+                    )
+                )
+    return checked, problems
+
+
+def run_check(plugin: Path | None, as_json: bool, local: bool = True) -> int:
+    roots = _roots(plugin)
+    if not local:
+        roots["local"] = None
+
+    def work(changed: list[str], say: Callable[[str], None]) -> Result:
+        checked, problems = _check_roots(roots)
+        result = {
+            "roots": {k: (v.as_posix() if v else None) for k, v in roots.items()},
+            "layers": checked,
+        }
+        return result, problems
+
+    if as_json:
+        return output.run_json("memory check", work)
+    result, problems = work([], print)
+    for entry in result["layers"]:
+        where = f"repos/{entry['repo']}" if entry["repo"] else "global"
+        print(
+            f"{where}: {entry['chars']}/{entry['budget']} characters, {len(entry['files'])} files"
+        )
+    for problem in problems:
+        print(f"rk: {problem.message}", file=sys.stderr)
+    return 1 if problems else 0

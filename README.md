@@ -56,9 +56,10 @@ rk bootstrap --profile dev-main   # install + configure + doctor
 rk wt start feat/my-change         # a branch in its own worktree, with its own venv
 ```
 
-In Claude Code, `rk install` adds the plugin marketplace to the repo's `.claude/settings.json`. The plugin holds only
-the skills `worktree-start`, `worktree-sync`, `worktree-done`, `next-task` and `open-pr`: they call the `rk` on your `PATH`, so there is one
-copy of the engine per machine, at the version you installed.
+In Claude Code, `rk install` adds the plugin marketplace to the repo's `.claude/settings.json`. The plugin holds
+the skills `worktree-start`, `worktree-sync`, `worktree-done`, `next-task` and `open-pr`, and one SessionStart hook
+that loads the same memory into every session, in every repo ([docs/memory.md](docs/memory.md)). Both call the `rk`
+on your `PATH`, so there is one copy of the engine per machine, at the version you installed.
 
 ### Developing repo-kit
 

@@ -1,7 +1,6 @@
 {
   "name": "repo-kit",
-  "version": "0.0.0",
-  "description": "One worktree per Claude session: start, sync and finish branches with rk.",
+  "description": "One worktree per Claude session: start, sync and finish branches with rk, and the same memory in every repo.",
   "author": {
     "name": "GreenMachine582"
   },

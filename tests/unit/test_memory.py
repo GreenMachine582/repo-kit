@@ -1,0 +1,198 @@
+"""Memory layers: which files load for a repo, in what order, and within what budget."""
+
+from __future__ import annotations
+
+import io
+import json
+from pathlib import Path
+
+import pytest
+from harness import git
+from jsonschema import Draft202012Validator
+
+import repo_kit
+from repo_kit import memory
+from repo_kit.cli import main
+
+SCHEMAS = Path(repo_kit.__file__).parent / "schemas"
+PLUGIN = Path(__file__).parents[2] / "plugins" / "repo-kit"
+
+
+def write(path: Path, text: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(text.encode("utf-8"))
+    return path
+
+
+@pytest.fixture
+def roots(tmp_path, monkeypatch):
+    plugin, local = tmp_path / "plugin", tmp_path / "local"
+    monkeypatch.setenv(memory.ENV_DIR, str(local))
+    monkeypatch.delenv(memory.ENV_PLUGIN_ROOT, raising=False)
+    return plugin, local
+
+
+def names(comp: memory.Composition) -> list[list[str]]:
+    return [[f"{n.origin}:{n.name}" for n in layer.notes] for layer in comp.layers]
+
+
+def test_layers_load_global_then_repo_plugin_before_local(roots):
+    plugin, local = roots
+    write(plugin / "memory" / "global" / "b.md", "plugin b")
+    write(plugin / "memory" / "global" / "a.md", "plugin a")
+    write(local / "global" / "c.md", "local c")
+    write(local / "repos" / "o-r" / "x.md", "local x")
+    write(local / "repos" / "o-other" / "y.md", "not this repo")
+    comp = memory.compose({"plugin": plugin / "memory", "local": local}, "o-r")
+    assert names(comp) == [["plugin:a", "plugin:b", "local:c"], ["local:x"]]
+    text = comp.text(local)
+    assert text.index("plugin a") < text.index("local c") < text.index("local x")
+    assert "not this repo" not in text
+    assert f"{local.as_posix()}/repos/o-r/" in text
+
+
+def test_a_local_file_replaces_the_plugin_file_of_the_same_name(roots):
+    plugin, local = roots
+    write(plugin / "memory" / "global" / "pr-titles.md", "public rule")
+    write(local / "global" / "pr-titles.md", "my rule")
+    comp = memory.compose({"plugin": plugin / "memory", "local": local}, None)
+    assert names(comp) == [["local:pr-titles"], []]
+    assert "public rule" not in comp.text(local)
+
+
+def test_a_repo_file_can_override_global_files(roots):
+    plugin, local = roots
+    write(plugin / "memory" / "global" / "pr-titles.md", "plain titles")
+    write(plugin / "memory" / "global" / "keep.md", "kept")
+    write(
+        local / "repos" / "o-r" / "titles.md",
+        "---\nname: titles\noverrides: [pr-titles.md, missing]\n---\nconventional titles here\n",
+    )
+    comp = memory.compose({"plugin": plugin / "memory", "local": local}, "o-r")
+    assert names(comp) == [["plugin:keep"], ["local:titles"]]
+    assert comp.layers[0].skipped == ["plugin:pr-titles"]
+    text = comp.text(local)
+    assert "conventional titles here" in text
+    assert "overrides:" not in text  # frontmatter is dropped
+
+
+def test_crlf_and_bom_are_normalised(roots):
+    _, local = roots
+    write(local / "global" / "a.md", "\ufeff---\r\nname: a\r\n---\r\nline one\r\nline two\r\n")
+    text = memory.compose({"plugin": None, "local": local}, None).text(local)
+    assert "\r" not in text
+    assert '<memory layer="global" source="local:a">\nline one\nline two\n</memory>' in text
+
+
+def test_over_budget_files_are_left_out_and_named(roots, monkeypatch):
+    _, local = roots
+    monkeypatch.setitem(memory.BUDGETS, "global", 120)
+    write(local / "global" / "a.md", "x" * 50)
+    write(local / "global" / "b.md", "y" * 50)
+    write(local / "global" / "c.md", "z")
+    comp = memory.compose({"plugin": None, "local": local}, None)
+    assert names(comp)[0] == ["local:a"]
+    assert comp.layers[0].dropped == ["local:b", "local:c"]
+    assert "left out: local:b, local:c" in comp.text(local)
+
+
+def test_nothing_to_load_prints_nothing(roots):
+    plugin, local = roots
+    assert memory.compose({"plugin": plugin, "local": local}, "o-r").text(local) == ""
+
+
+def test_budgets_and_rules_fit_the_session_start_cap():
+    long_path = Path("C:/Users/someone-with-a-long-name/.claude/memory")
+    rules = memory.SAVE_RULE.format(local=long_path.as_posix(), slug="x" * 60 + "-" + "y" * 60)
+    assert sum(memory.BUDGETS.values()) + len(rules) + 400 < 10_000
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://github.com/Owner/Name.git",
+        "git@github.com:Owner/Name.git",
+        "https://github.com/Owner/Name",
+    ],
+)
+def test_slug_comes_from_origin(tmp_path, url):
+    git(tmp_path, "init", "-q")
+    git(tmp_path, "remote", "add", "origin", url)
+    assert memory.repo_slug(tmp_path) == "Owner-Name"
+    sub = tmp_path / "deep" / "dir"
+    sub.mkdir(parents=True)
+    assert memory.repo_slug(sub) == "Owner-Name"
+
+
+def test_no_slug_without_a_github_origin(tmp_path):
+    assert memory.repo_slug(tmp_path) is None
+    git(tmp_path, "init", "-q")
+    assert memory.repo_slug(tmp_path) is None
+    git(tmp_path, "remote", "add", "origin", "https://gitlab.com/o/r.git")
+    assert memory.repo_slug(tmp_path) is None
+
+
+def test_hook_reads_cwd_from_stdin_and_never_fails(roots, tmp_path, capsys):
+    plugin, local = roots
+    write(local / "repos" / "o-r" / "x.md", "repo note")
+    repo = tmp_path / "clone"
+    repo.mkdir()
+    git(repo, "init", "-q")
+    git(repo, "remote", "add", "origin", "https://github.com/o/r.git")
+    assert memory.run_hook(plugin, io.StringIO(json.dumps({"cwd": str(repo)}))) == 0
+    assert "repo note" in capsys.readouterr().out
+    assert memory.run_hook(plugin, io.StringIO("not json")) == 0
+    assert "rk memory:" in capsys.readouterr().err
+
+
+def test_unreadable_file_is_an_error(roots):
+    _, local = roots
+    (local / "global").mkdir(parents=True)
+    (local / "global" / "bad.md").write_bytes(b"\xff\xfe\x00bad")
+    with pytest.raises(repo_kit.errors.RkError, match="not UTF-8"):
+        memory.compose({"plugin": None, "local": local}, None)
+
+
+def _valid(schema: str, doc: dict) -> None:
+    for name, part in (("envelope.json", doc), (schema, doc["result"])):
+        Draft202012Validator(json.loads((SCHEMAS / name).read_text(encoding="utf-8"))).validate(
+            part
+        )
+
+
+def test_show_json(roots, capsys):
+    plugin, local = roots
+    write(plugin / "memory" / "global" / "a.md", "a")
+    write(local / "repos" / "o-r" / "b.md", "b")
+    assert main(["memory", "show", "--repo", "o/r", "--plugin-root", str(plugin), "--json"]) == 0
+    doc = json.loads(capsys.readouterr().out)
+    _valid("memory-show.json", doc)
+    assert doc["result"]["repo"] == "o-r"
+    assert [layer["files"] for layer in doc["result"]["layers"]] == [["plugin:a"], ["local:b"]]
+
+
+def test_show_rejects_a_bad_repo(roots, capsys):
+    assert main(["memory", "show", "--repo", "nope"]) == 1
+    assert "owner/name" in capsys.readouterr().err
+
+
+def test_check_json_reports_every_repo_folder(roots, capsys, monkeypatch):
+    plugin, local = roots
+    monkeypatch.setitem(memory.BUDGETS, "repo", 80)
+    write(local / "global" / "a.md", "a")
+    write(local / "repos" / "o-r" / "b.md", "b")
+    write(local / "repos" / "o-big" / "c.md", "c" * 100)
+    assert main(["memory", "check", "--plugin-root", str(plugin), "--json"]) == 1
+    doc = json.loads(capsys.readouterr().out)
+    _valid("memory-check.json", doc)
+    assert [(e["repo"], e["layer"]) for e in doc["result"]["layers"]] == [
+        (None, "global"),
+        ("o-big", "repo"),
+        ("o-r", "repo"),
+    ]
+    assert [e["code"] for e in doc["errors"]] == ["memory_over_budget"]
+
+
+def test_the_shipped_public_layer_is_within_budget(roots, capsys):
+    assert main(["memory", "check", "--plugin-root", str(PLUGIN), "--no-local"]) == 0
+    assert "global:" in capsys.readouterr().out

@@ -1,6 +1,7 @@
 ---
 name: open-pr
-description: Open or update a pull request for the current branch. Runs the checks, audits the diff against the rules in `[plugin].audit`, writes the title and body with `Task: <id>` (from the branch's rkTask) and `Closes #<issue>`, pushes and opens a draft PR, then marks it ready once CI is green. Use when asked to "open a PR", "raise a PR", "push this up" or "update the PR".
+description: >-
+  Open or update a pull request for the current branch. Runs the checks, audits the diff against the rules in `[plugin].audit`, writes the title and body with `Task: <id>` (from the branch's rkTask) and `Closes #<issue>`, pushes and opens a draft PR, then marks it ready once CI is green. Use when asked to "open a PR", "raise a PR", "push this up" or "update the PR".
 ---
 
 # Open or update a PR

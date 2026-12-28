@@ -45,7 +45,7 @@ in code. No Jinja and no extra dependency.
 
 | Where | How |
 |---|---|
-| Claude plugin | Skills only. They call the `rk` on `PATH` (the standalone install below), so the engine exists once per machine |
+| Claude plugin | Skills, one SessionStart hook (`rk memory show --hook`, [memory.md](memory.md)) and the public memory layer. They call the `rk` on `PATH` (the standalone install below), so the engine exists once per machine |
 | Standalone | `uv tool install git+https://github.com/GreenMachine582/repo-kit@vX.Y.Z` puts `rk` on your `PATH` |
 | CI | Reusable workflows check out repo-kit at the version the caller passes in |
 
@@ -64,6 +64,8 @@ repo-kit/
 ├── .claude-plugin/marketplace.json
 ├── plugins/repo-kit/
 │   ├── .claude-plugin/plugin.json
+│   ├── hooks/hooks.json          # SessionStart: rk memory show --hook
+│   ├── memory/global/*.md        # the public memory layer (docs/memory.md)
 │   └── skills/{worktree-start,worktree-sync,worktree-done,next-task,open-pr}/SKILL.md
 ├── src/repo_kit/                 # see the module table
 ├── templates/
@@ -98,6 +100,7 @@ repo-kit/
 | `credentials.py` | The Apps' credentials in a sops + age file, `rk secrets`; sops faked in tests | 1D |
 | `starters.py` | Render a repo starter into an empty directory (for `rk new`) | Repo creation |
 | `new.py` | `rk new`: GitHub repo, starter, first commit, install, first PR | Repo creation |
+| `memory.py` | `rk memory show / check`: compose the memory layers for a session ([memory.md](memory.md)) | Memory |
 
 ## Consumers: Mission Control
 

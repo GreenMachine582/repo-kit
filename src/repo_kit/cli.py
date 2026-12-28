@@ -1068,7 +1068,48 @@ def build_parser() -> argparse.ArgumentParser:
     _add_setup_side(sub)
     _add_fleet(sub)
     _add_tasks(sub)
+    _add_memory(sub)
     return parser
+
+
+def _memory(action: str) -> Handler:
+    def handler(args: argparse.Namespace) -> int:
+        from repo_kit import memory
+
+        if action == "show":
+            return memory.run_show(Path.cwd(), args.repo, args.plugin_root, args.json, args.hook)
+        return memory.run_check(args.plugin_root, args.json, not args.no_local)
+
+    return handler
+
+
+def _add_memory(sub: SubParsers) -> None:
+    mem = sub.add_parser("memory", help="layered memory for Claude sessions (docs/memory.md)")
+    mem_sub = mem.add_subparsers(dest="memory_command", required=True, metavar="<command>")
+    root = argparse.ArgumentParser(add_help=False)
+    root.add_argument(
+        "--plugin-root",
+        type=Path,
+        metavar="DIR",
+        help="the plugin's folder, holding memory/ (default $CLAUDE_PLUGIN_ROOT)",
+    )
+
+    show = mem_sub.add_parser(
+        "show", parents=[JSON_FLAG, root], help="print what a session here gets (read-only)"
+    )
+    show.add_argument("--repo", metavar="OWNER/NAME", help="this repo's layer instead of origin's")
+    show.add_argument(
+        "--hook",
+        action="store_true",
+        help="SessionStart hook: read the hook JSON on stdin, print plain text, never fail",
+    )
+    show.set_defaults(handler=_memory("show"))
+
+    check = mem_sub.add_parser(
+        "check", parents=[JSON_FLAG, root], help="every layer against its budget (read-only)"
+    )
+    check.add_argument("--no-local", action="store_true", help="only the plugin's layers (for CI)")
+    check.set_defaults(handler=_memory("check"))
 
 
 def main(argv: Sequence[str] | None = None) -> int:

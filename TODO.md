@@ -56,6 +56,8 @@ Registered, not planned. Each is picked up on its own, when pulled forward.
 - **(lead)** More managed files as patterns repeat
 - **(lead)** Opt-in code-owner review in the rulesets, with a managed CODEOWNERS
 - **(lead)** Plugin PreToolUse hook backed by `rk hook pretool`: allow, ask or block
+- **(you)** Keep the local memory root in a private repo, cloned on each machine
+- **(lead)** Mission Control composes memory through `rk memory show --json`
 <!-- <<< repo-kit: tasks -->
 
 ## Decided (2026-11-30)
