@@ -52,7 +52,7 @@ SessionStart hook output is capped at 10,000 characters. The global layer may us
 full, across both roots, with the tags counted. Files are taken in name order, so name the ones that matter most to
 sort first. A file that would go over, and every file after it in that layer, is **indexed** instead: one line with
 its name, its frontmatter `description` and its path, so Claude can read it when it bears on the work. The index
-uses what is left under the cap, then ends with "… and N more, in <folder>".
+uses what is left under the cap, then ends with "... and N more, in <folder>/".
 
 `rk memory check` lists each layer's size and what is indexed. It fails only when the plugin's own notes go over,
 since the public layer is the same for everyone; a unit test runs it over the plugin's layer. A local layer over
@@ -79,13 +79,19 @@ claude plugin marketplace update repo-kit
 claude plugin update repo-kit@repo-kit
 ```
 
-Then create `~/.claude/memory/global/` and `~/.claude/memory/repos/` for private notes. Claude Code's auto memory can
-be turned off (`"autoMemoryEnabled": false` in `~/.claude/settings.json`) so there is one store: the injected rules
-tell Claude where to save a lesson instead.
+Then create `~/.claude/memory/global/` and `~/.claude/memory/repos/` for private notes. Leave Claude Code's auto
+memory on: the two stores do different jobs (below). When a note moves into a layer, delete its copy from the
+folder's auto memory, or the session loads it twice.
 
 ## Saving a lesson
 
-The injected rules end every session's memory: a lesson for every repo goes in `~/.claude/memory/global/`, one for
-this repo in `~/.claude/memory/repos/<owner>-<name>/`, one fact per file. Claude looks for a file that already
-covers it and updates that one, so the same rule isn't saved twice under two names. A general rule safe to publish
-is proposed for `plugins/repo-kit/memory/global/` in a PR.
+There are two stores, and the injected rules end every session's memory by saying which is which:
+
+| Store | Holds |
+|---|---|
+| The layers, `~/.claude/memory/` | A lesson that should reach other repos, clones or machines: `global/` for every repo, `repos/<owner>-<name>/` for this one |
+| Claude Code's auto memory, `~/.claude/projects/<folder>/memory/` | Only what belongs to this one folder, such as in-flight state or local paths |
+
+One fact per file. Claude checks the injected notes and the files that already exist, and updates the one that
+covers it, so the same rule isn't saved twice under two names or in both stores. A general rule safe to publish is
+proposed for `plugins/repo-kit/memory/global/` in a PR.

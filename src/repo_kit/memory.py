@@ -27,7 +27,7 @@ from repo_kit.errors import Problem, RkError
 
 ENV_DIR = "RK_MEMORY_DIR"
 ENV_PLUGIN_ROOT = "CLAUDE_PLUGIN_ROOT"
-BOM = "﻿"
+BOM = "\ufeff"
 # SessionStart caps injected text at 10,000 characters. The two budgets plus the tags and the
 # save rule stay under it; the index of notes that didn't fit uses what is left, up to CAP.
 BUDGETS = {"global": 5000, "repo": 3600}
@@ -40,10 +40,12 @@ SAVE_RULE = """\
 <memory-rules>
 These notes come from repo-kit's memory layers (docs/memory.md in repo-kit), not from this repo.
 A later layer, this repo's CLAUDE.md and CLAUDE.local.md win where they disagree with them.
-To save a lesson: one that holds in every repo goes in {local}/global/, one for this repo only in
-{local}/repos/{slug}/. One fact per file, a short name. Look for a file that already covers it
-first and update that one: never add a near-copy. A general rule safe to publish can be proposed
-for repo-kit's plugins/repo-kit/memory/global/ in a PR.
+To save a lesson that should reach other repos, clones or machines: one that holds in every repo
+goes in {local}/global/, one for this repo only in {local}/repos/{slug}/. Claude Code's own auto
+memory keeps only what belongs to this one folder, such as in-flight state or local paths. One
+fact per file, a short name. Check these notes and the files that already exist first, and update
+the one that covers it: never add a near-copy. A general rule safe to publish can be proposed for
+repo-kit's plugins/repo-kit/memory/global/ in a PR.
 </memory-rules>"""
 
 
@@ -203,8 +205,14 @@ def _folder(root: Path | None, layer: str, slug: str | None) -> Path | None:
     return root / "repos" / slug if slug else None
 
 
-def _gather(roots: dict[str, Path | None], layer: str, slug: str | None) -> list[Note]:
-    """Plugin files, then local ones; a local file replaces a plugin file of the same name."""
+def _gather(
+    roots: dict[str, Path | None], layer: str, slug: str | None, lenient: bool = False
+) -> list[Note]:
+    """Plugin files, then local ones; a local file replaces a plugin file of the same name.
+
+    With `lenient` (the hook), an unreadable file is skipped with a warning on stderr, so one bad
+    note can't blank a session's whole memory; otherwise it is an error.
+    """
     by_name: dict[str, Note] = {}
     order: list[str] = []
     for origin, root in roots.items():
@@ -212,18 +220,24 @@ def _gather(roots: dict[str, Path | None], layer: str, slug: str | None) -> list
         if folder is None or not folder.is_dir():
             continue
         for path in sorted(folder.glob("*.md")):
-            note = _read(path, layer, origin)
+            try:
+                note = _read(path, layer, origin)
+            except RkError as exc:
+                if not lenient:
+                    raise
+                print(f"rk memory: skipped {exc}", file=sys.stderr)
+                continue
             if note.name not in by_name:
                 order.append(note.name)
             by_name[note.name] = note
     return [by_name[n] for n in order]
 
 
-def compose(roots: dict[str, Path | None], slug: str | None) -> Composition:
-    repo_notes = _gather(roots, "repo", slug)
+def compose(roots: dict[str, Path | None], slug: str | None, lenient: bool = False) -> Composition:
+    repo_notes = _gather(roots, "repo", slug, lenient)
     skip = {name for note in repo_notes for name in note.overrides}
     layers = []
-    global_notes = [n for n in _gather(roots, "global", None) if n.applies_to(slug)]
+    global_notes = [n for n in _gather(roots, "global", None, lenient) if n.applies_to(slug)]
     for name, notes in (("global", global_notes), ("repo", repo_notes)):
         layer = Layer(name, BUDGETS[name])
         for note in notes:
@@ -283,12 +297,25 @@ def run_show(
 
 
 def run_hook(plugin: Path | None, stdin: Any = None) -> int:
-    """SessionStart: print the composed memory for the hook's `cwd`. Never fails the session."""
+    """SessionStart: print the composed memory for the hook's `cwd`. Never fails the session.
+
+    Claude Code speaks UTF-8 to hooks, while piped streams on Windows default to the locale
+    codepage (cp1252), which would turn `…` into a byte that isn't UTF-8: so both are UTF-8 here.
+    """
     try:
-        raw = (stdin or sys.stdin).read()
+        reconfigure = getattr(sys.stdout, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8", errors="replace")
+        # The hook JSON is UTF-8, perhaps with a BOM (a PowerShell pipe sends one), whatever
+        # codepage sys.stdin would decode it with.
+        if stdin is None and hasattr(sys.stdin, "buffer"):
+            raw = sys.stdin.buffer.read().decode("utf-8", errors="replace")
+        else:
+            raw = (stdin or sys.stdin).read()
+        raw = raw.lstrip(BOM)
         data = json.loads(raw) if raw.strip() else {}
         cwd = Path(data.get("cwd") or Path.cwd())
-        comp = compose(_roots(plugin), repo_slug(cwd))
+        comp = compose(_roots(plugin), repo_slug(cwd), lenient=True)
         print(comp.text(local_root()), end="")
     except Exception as exc:  # noqa: BLE001 - a hook must never block a session
         print(f"rk memory: {exc}", file=sys.stderr)
@@ -318,7 +345,8 @@ def _check_roots(roots: dict[str, Path | None]) -> tuple[list[dict[str, Any]], l
     for slug in [None, *slugs]:
         comp = compose(roots, slug)
         for layer in comp.layers:
-            files = layer.as_dict()["files"] + layer.as_dict()["dropped"]
+            summary = layer.as_dict()
+            files = summary["files"] + summary["dropped"]
             if slug is None and layer.name == "repo":
                 continue
             if slug is None:
@@ -326,7 +354,7 @@ def _check_roots(roots: dict[str, Path | None]) -> tuple[list[dict[str, Any]], l
             # A repo's global layer is listed too when `repos:` filters or `overrides` change it.
             elif layer.name == "global" and files == plain_global:
                 continue
-            entry = {"repo": slug, **layer.as_dict()}
+            entry = {"repo": slug, **summary}
             checked.append(entry)
             # The public layer must fit: it is the same for everyone. A local layer that doesn't
             # is fine, since its extra notes are indexed, so only the plugin's count as a problem.

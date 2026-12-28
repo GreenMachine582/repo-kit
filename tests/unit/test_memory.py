@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -179,8 +180,22 @@ def test_hook_reads_cwd_from_stdin_and_never_fails(roots, tmp_path, capsys):
     git(repo, "remote", "add", "origin", "https://github.com/o/r.git")
     assert memory.run_hook(plugin, io.StringIO(json.dumps({"cwd": str(repo)}))) == 0
     assert "repo note" in capsys.readouterr().out
+    payload = "﻿" + json.dumps({"cwd": str(repo)})
+    assert memory.run_hook(plugin, io.StringIO(payload)) == 0
+    assert "repo note" in capsys.readouterr().out
     assert memory.run_hook(plugin, io.StringIO("not json")) == 0
     assert "rk memory:" in capsys.readouterr().err
+
+
+def test_hook_writes_utf8_even_on_a_cp1252_stdout(roots, monkeypatch):
+    plugin, local = roots
+    write(local / "global" / "x.md", "a `feat: …` title → twice")
+    raw = io.BytesIO()
+    stdout = io.TextIOWrapper(raw, encoding="cp1252", newline="")
+    monkeypatch.setattr(sys, "stdout", stdout)
+    assert memory.run_hook(plugin, io.StringIO("{}")) == 0
+    stdout.flush()
+    assert "a `feat: …` title → twice" in raw.getvalue().decode("utf-8")
 
 
 def test_unreadable_file_is_an_error(roots):
@@ -189,6 +204,16 @@ def test_unreadable_file_is_an_error(roots):
     (local / "global" / "bad.md").write_bytes(b"\xff\xfe\x00bad")
     with pytest.raises(repo_kit.errors.RkError, match="not UTF-8"):
         memory.compose({"plugin": None, "local": local}, None)
+
+
+def test_the_hook_skips_an_unreadable_file_and_keeps_the_rest(roots, capsys):
+    plugin, local = roots
+    write(local / "global" / "good.md", "good note")
+    (local / "global" / "bad.md").write_bytes(b"\xff\xfe\x00bad")
+    assert memory.run_hook(plugin, io.StringIO("{}")) == 0
+    out, err = capsys.readouterr()
+    assert "good note" in out
+    assert "skipped" in err and "bad.md" in err
 
 
 def _valid(schema: str, doc: dict) -> None:
