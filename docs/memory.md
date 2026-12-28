@@ -39,7 +39,11 @@ To replace a note rather than contradict it:
   This repo squash-merges, so PR titles are Conventional Commits.
   ```
 
-Frontmatter is read for `overrides` only and isn't sent. A skill override works the same way as Claude Code's own:
+- **A global note can be limited to a family of repos** with `repos` in its frontmatter: patterns on the
+  `owner-name` slug, case-insensitive, such as `repos: [GreenMachine582-greentechhub-*, GreenMachine582-PyFinBot]`.
+  It loads only in those repos, so notes shared by several repos live in one file.
+
+Frontmatter is read for `overrides`, `repos` and `description` (the index line) only, and isn't sent. A skill override works the same way as Claude Code's own:
 plugin skills are namespaced (`repo-kit:open-pr`), and a repo can turn the plugin off in its `.claude/settings.json`.
 
 ## Budgets

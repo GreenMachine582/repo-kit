@@ -76,6 +76,28 @@ def test_a_repo_file_can_override_global_files(roots):
     assert "overrides:" not in text  # frontmatter is dropped
 
 
+def test_a_global_note_with_repos_loads_only_in_matching_repos(roots, capsys):
+    plugin, local = roots
+    write(local / "global" / "all.md", "everywhere")
+    write(local / "global" / "family.md", "---\nrepos: [o-pkg-*, O-App]\n---\nfamily only")
+    rooted = {"plugin": None, "local": local}
+    assert names(memory.compose(rooted, "o-pkg-core"))[0] == ["local:all", "local:family"]
+    assert names(memory.compose(rooted, "o-app"))[0] == ["local:all", "local:family"]
+    assert names(memory.compose(rooted, "o-other"))[0] == ["local:all"]
+    assert names(memory.compose(rooted, None))[0] == ["local:all"]
+    # check lists a repo's global layer when the filter changes it
+    write(local / "repos" / "o-pkg-core" / "x.md", "x")
+    write(local / "repos" / "o-other" / "y.md", "y")
+    assert main(["memory", "check", "--plugin-root", str(plugin), "--json"]) == 0
+    layers = json.loads(capsys.readouterr().out)["result"]["layers"]
+    assert [(e["repo"], e["layer"]) for e in layers] == [
+        (None, "global"),
+        ("o-other", "repo"),
+        ("o-pkg-core", "global"),
+        ("o-pkg-core", "repo"),
+    ]
+
+
 def test_crlf_and_bom_are_normalised(roots):
     _, local = roots
     write(local / "global" / "a.md", "\ufeff---\r\nname: a\r\n---\r\nline one\r\nline two\r\n")

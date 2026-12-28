@@ -18,6 +18,7 @@ import os
 import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
 
@@ -55,6 +56,12 @@ class Note:
     body: str
     overrides: tuple[str, ...] = ()
     description: str = ""
+    repos: tuple[str, ...] = ()  # a global note's `repos:` patterns; empty means every repo
+
+    def applies_to(self, slug: str | None) -> bool:
+        if not self.repos:
+            return True
+        return slug is not None and any(fnmatchcase(slug.lower(), p.lower()) for p in self.repos)
 
     @property
     def label(self) -> str:
@@ -184,7 +191,8 @@ def _read(path: Path, layer: str, origin: str) -> Note:
     meta, body = _split_frontmatter(text)
     overrides = _names(meta.get("overrides", ""))
     description = meta.get("description", "").strip().strip("\"'")
-    return Note(layer, origin, path.stem, path, body.strip(), overrides, description)
+    repos = _names(meta.get("repos", "")) if layer == "global" else ()
+    return Note(layer, origin, path.stem, path, body.strip(), overrides, description, repos)
 
 
 def _folder(root: Path | None, layer: str, slug: str | None) -> Path | None:
@@ -215,7 +223,8 @@ def compose(roots: dict[str, Path | None], slug: str | None) -> Composition:
     repo_notes = _gather(roots, "repo", slug)
     skip = {name for note in repo_notes for name in note.overrides}
     layers = []
-    for name, notes in (("global", _gather(roots, "global", None)), ("repo", repo_notes)):
+    global_notes = [n for n in _gather(roots, "global", None) if n.applies_to(slug)]
+    for name, notes in (("global", global_notes), ("repo", repo_notes)):
         layer = Layer(name, BUDGETS[name])
         for note in notes:
             if name == "global" and note.name in skip:
@@ -286,6 +295,12 @@ def run_hook(plugin: Path | None, stdin: Any = None) -> int:
     return 0
 
 
+def _where(slug: str | None, layer: str) -> str:
+    if slug is None:
+        return "global"
+    return f"repos/{slug}" if layer == "repo" else f"global, in {slug}"
+
+
 def _check_roots(roots: dict[str, Path | None]) -> tuple[list[dict[str, Any]], list[Problem]]:
     """Every layer each root can give: global, and each repo folder, against its budget."""
     slugs = sorted(
@@ -299,18 +314,25 @@ def _check_roots(roots: dict[str, Path | None]) -> tuple[list[dict[str, Any]], l
     )
     checked: list[dict[str, Any]] = []
     problems: list[Problem] = []
+    plain_global: list[str] = []
     for slug in [None, *slugs]:
         comp = compose(roots, slug)
         for layer in comp.layers:
-            if (layer.name == "repo") != (slug is not None):
-                continue  # global once, then each repo's own layer
+            files = layer.as_dict()["files"] + layer.as_dict()["dropped"]
+            if slug is None and layer.name == "repo":
+                continue
+            if slug is None:
+                plain_global = files
+            # A repo's global layer is listed too when `repos:` filters or `overrides` change it.
+            elif layer.name == "global" and files == plain_global:
+                continue
             entry = {"repo": slug, **layer.as_dict()}
             checked.append(entry)
             # The public layer must fit: it is the same for everyone. A local layer that doesn't
             # is fine, since its extra notes are indexed, so only the plugin's count as a problem.
             public = [n.label for n in layer.dropped if n.origin == "plugin"]
             if public:
-                where = f"repos/{slug}" if slug else "global"
+                where = _where(slug, layer.name)
                 problems.append(
                     Problem(
                         "memory_over_budget",
@@ -338,7 +360,7 @@ def run_check(plugin: Path | None, as_json: bool, local: bool = True) -> int:
         return output.run_json("memory check", work)
     result, problems = work([], print)
     for entry in result["layers"]:
-        where = f"repos/{entry['repo']}" if entry["repo"] else "global"
+        where = _where(entry["repo"], entry["layer"])
         print(
             f"{where}: {entry['chars']}/{entry['budget']} characters, {len(entry['files'])} files"
         )
