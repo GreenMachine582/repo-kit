@@ -44,10 +44,15 @@ plugin skills are namespaced (`repo-kit:open-pr`), and a repo can turn the plugi
 
 ## Budgets
 
-SessionStart hook output is capped at 10,000 characters. The global layer may use 5,000 and the repo layer 3,600,
-across both roots, with the tags counted. A file that would go over is left out, along with every file after it in
-that layer, and a comment in the output names them. `rk memory check` lists each layer's size and fails when one is
-over; a unit test runs it over the plugin's layer.
+SessionStart hook output is capped at 10,000 characters. The global layer may use 5,000 and the repo layer 3,600 in
+full, across both roots, with the tags counted. Files are taken in name order, so name the ones that matter most to
+sort first. A file that would go over, and every file after it in that layer, is **indexed** instead: one line with
+its name, its frontmatter `description` and its path, so Claude can read it when it bears on the work. The index
+uses what is left under the cap, then ends with "… and N more, in <folder>".
+
+`rk memory check` lists each layer's size and what is indexed. It fails only when the plugin's own notes go over,
+since the public layer is the same for everyone; a unit test runs it over the plugin's layer. A local layer over
+budget is fine.
 
 ## Commands
 

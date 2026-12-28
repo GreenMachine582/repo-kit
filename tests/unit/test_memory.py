@@ -84,16 +84,32 @@ def test_crlf_and_bom_are_normalised(roots):
     assert '<memory layer="global" source="local:a">\nline one\nline two\n</memory>' in text
 
 
-def test_over_budget_files_are_left_out_and_named(roots, monkeypatch):
+def test_over_budget_files_are_indexed_with_their_description(roots, monkeypatch):
     _, local = roots
     monkeypatch.setitem(memory.BUDGETS, "global", 120)
     write(local / "global" / "a.md", "x" * 50)
-    write(local / "global" / "b.md", "y" * 50)
+    write(local / "global" / "b.md", '---\ndescription: "why b matters"\n---\n' + "y" * 50)
     write(local / "global" / "c.md", "z")
     comp = memory.compose({"plugin": None, "local": local}, None)
     assert names(comp)[0] == ["local:a"]
-    assert comp.layers[0].dropped == ["local:b", "local:c"]
-    assert "left out: local:b, local:c" in comp.text(local)
+    assert [n.label for n in comp.layers[0].dropped] == ["local:b", "local:c"]
+    text = comp.text(local)
+    assert "y" * 50 not in text
+    assert f"- local:b: why b matters ({(local / 'global' / 'b.md').as_posix()})" in text
+    assert "- local:c (" in text
+
+
+def test_the_index_stops_with_a_count_when_the_cap_is_near(roots, monkeypatch):
+    _, local = roots
+    monkeypatch.setitem(memory.BUDGETS, "repo", 10)
+    monkeypatch.setattr(memory, "CAP", 1500)
+    for i in range(40):
+        write(local / "repos" / "o-r" / f"note-{i:02}.md", "---\ndescription: d\n---\nbody")
+    text = memory.compose({"plugin": None, "local": local}, "o-r").text(local)
+    assert len(text) <= 1500
+    assert "- local:note-00: d" in text
+    assert "more, in " in text
+    assert "note-39" not in text
 
 
 def test_nothing_to_load_prints_nothing(roots):
@@ -182,15 +198,21 @@ def test_check_json_reports_every_repo_folder(roots, capsys, monkeypatch):
     write(local / "global" / "a.md", "a")
     write(local / "repos" / "o-r" / "b.md", "b")
     write(local / "repos" / "o-big" / "c.md", "c" * 100)
-    assert main(["memory", "check", "--plugin-root", str(plugin), "--json"]) == 1
+    # A local layer over budget is indexed, not an error.
+    assert main(["memory", "check", "--plugin-root", str(plugin), "--json"]) == 0
     doc = json.loads(capsys.readouterr().out)
     _valid("memory-check.json", doc)
-    assert [(e["repo"], e["layer"]) for e in doc["result"]["layers"]] == [
-        (None, "global"),
-        ("o-big", "repo"),
-        ("o-r", "repo"),
+    assert [(e["repo"], e["layer"], e["dropped"]) for e in doc["result"]["layers"]] == [
+        (None, "global", []),
+        ("o-big", "repo", ["local:c"]),
+        ("o-r", "repo", []),
     ]
+    # The plugin's layer must fit.
+    write(plugin / "memory" / "repos" / "o-r" / "big.md", "p" * 100)
+    assert main(["memory", "check", "--plugin-root", str(plugin), "--json"]) == 1
+    doc = json.loads(capsys.readouterr().out)
     assert [e["code"] for e in doc["errors"]] == ["memory_over_budget"]
+    assert "plugin:big" in doc["errors"][0]["message"]
 
 
 def test_the_shipped_public_layer_is_within_budget(roots, capsys):

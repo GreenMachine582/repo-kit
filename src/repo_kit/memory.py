@@ -26,9 +26,12 @@ from repo_kit.errors import Problem, RkError
 
 ENV_DIR = "RK_MEMORY_DIR"
 ENV_PLUGIN_ROOT = "CLAUDE_PLUGIN_ROOT"
+BOM = "﻿"
 # SessionStart caps injected text at 10,000 characters. The two budgets plus the tags and the
-# save rule stay under it.
+# save rule stay under it; the index of notes that didn't fit uses what is left, up to CAP.
 BUDGETS = {"global": 5000, "repo": 3600}
+CAP = 9800
+MORE_ROOM = 200  # the "... and N more, in <folder>/" line
 LAYERS = ("global", "repo")
 Result = tuple[dict[str, Any], list[Problem]]
 
@@ -51,11 +54,21 @@ class Note:
     path: Path
     body: str
     overrides: tuple[str, ...] = ()
+    description: str = ""
+
+    @property
+    def label(self) -> str:
+        return f"{self.origin}:{self.name}"
 
     @property
     def block(self) -> str:
-        tag = f'<memory layer="{self.layer}" source="{self.origin}:{self.name}">'
+        tag = f'<memory layer="{self.layer}" source="{self.label}">'
         return f"{tag}\n{self.body}\n</memory>"
+
+    @property
+    def index_line(self) -> str:
+        about = f": {self.description}" if self.description else ""
+        return f"- {self.label}{about} ({self.path.as_posix()})"
 
 
 @dataclass
@@ -63,7 +76,7 @@ class Layer:
     name: str
     budget: int
     notes: list[Note] = field(default_factory=list)
-    dropped: list[str] = field(default_factory=list)
+    dropped: list[Note] = field(default_factory=list)  # over budget: listed in the index instead
     skipped: list[str] = field(default_factory=list)  # left out by a repo file's `overrides`
 
     @property
@@ -76,7 +89,7 @@ class Layer:
             "budget": self.budget,
             "chars": self.chars,
             "files": [f"{n.origin}:{n.name}" for n in self.notes],
-            "dropped": self.dropped,
+            "dropped": [n.label for n in self.dropped],
             "skipped": self.skipped,
         }
 
@@ -89,17 +102,30 @@ class Composition:
 
     def text(self, local: Path) -> str:
         parts = [n.block for layer in self.layers for n in layer.notes]
-        for layer in self.layers:
-            if layer.dropped:
-                parts.append(
-                    f"<!-- rk memory: the {layer.name} layer is over its {layer.budget}-character "
-                    f"budget, so these were left out: {', '.join(layer.dropped)} -->"
-                )
-        if not parts:
+        dropped = [n for layer in self.layers for n in layer.dropped]
+        if not parts and not dropped:
             return ""
-        slug = self.slug or "<owner>-<name>"
-        parts.append(SAVE_RULE.format(local=local.as_posix(), slug=slug))
+        rules = SAVE_RULE.format(local=local.as_posix(), slug=self.slug or "<owner>-<name>")
+        if dropped:
+            parts.append(_index(dropped, CAP - len(rules) - sum(len(p) + 1 for p in parts)))
+        parts.append(rules)
         return "\n".join(parts) + "\n"
+
+
+def _index(dropped: list[Note], room: int) -> str:
+    """Notes over their layer's budget, one line each, so Claude can read the file when relevant."""
+    head = "<memory-index>\nNot loaded, to stay in budget. Read a file when it bears on the work:"
+    lines = [head]
+    used = len(head) + len("\n</memory-index>") + 1
+    for i, note in enumerate(dropped):
+        # Keep room for the closing "... and N more" line while more notes follow this one.
+        reserve = MORE_ROOM if i < len(dropped) - 1 else 0
+        if used + len(note.index_line) + 1 + reserve > room:
+            lines.append(f"- ... and {len(dropped) - i} more, in {note.path.parent.as_posix()}/")
+            break
+        lines.append(note.index_line)
+        used += len(note.index_line) + 1
+    return "\n".join(lines) + "\n</memory-index>"
 
 
 def local_root(env: Mapping[str, str] | None = None, home: Path | None = None) -> Path:
@@ -154,9 +180,11 @@ def _read(path: Path, layer: str, origin: str) -> Note:
         text = path.read_text(encoding="utf-8")
     except UnicodeDecodeError as exc:
         raise RkError(f"{path}: not UTF-8 text", code="memory_unreadable") from exc
-    text = text.replace("\r\n", "\n").lstrip("﻿")
+    text = text.replace("\r\n", "\n").lstrip(BOM)
     meta, body = _split_frontmatter(text)
-    return Note(layer, origin, path.stem, path, body.strip(), _names(meta.get("overrides", "")))
+    overrides = _names(meta.get("overrides", ""))
+    description = meta.get("description", "").strip().strip("\"'")
+    return Note(layer, origin, path.stem, path, body.strip(), overrides, description)
 
 
 def _folder(root: Path | None, layer: str, slug: str | None) -> Path | None:
@@ -191,9 +219,9 @@ def compose(roots: dict[str, Path | None], slug: str | None) -> Composition:
         layer = Layer(name, BUDGETS[name])
         for note in notes:
             if name == "global" and note.name in skip:
-                layer.skipped.append(f"{note.origin}:{note.name}")
+                layer.skipped.append(note.label)
             elif layer.dropped or layer.chars + len(note.block) + 1 > layer.budget:
-                layer.dropped.append(f"{note.origin}:{note.name}")
+                layer.dropped.append(note)
             else:
                 layer.notes.append(note)
         layers.append(layer)
@@ -238,9 +266,8 @@ def run_show(
     print(text, end="")
     for layer in comp.layers:
         if layer.dropped:
-            print(
-                f"rk: memory: {layer.name} over budget, left out {layer.dropped}", file=sys.stderr
-            )
+            names = ", ".join(n.label for n in layer.dropped)
+            print(f"rk: memory: {layer.name} over budget, indexed only: {names}", file=sys.stderr)
     if not text:
         print("rk: memory: no memory files found", file=sys.stderr)
     return 0
@@ -279,13 +306,16 @@ def _check_roots(roots: dict[str, Path | None]) -> tuple[list[dict[str, Any]], l
                 continue  # global once, then each repo's own layer
             entry = {"repo": slug, **layer.as_dict()}
             checked.append(entry)
-            if layer.dropped:
+            # The public layer must fit: it is the same for everyone. A local layer that doesn't
+            # is fine, since its extra notes are indexed, so only the plugin's count as a problem.
+            public = [n.label for n in layer.dropped if n.origin == "plugin"]
+            if public:
                 where = f"repos/{slug}" if slug else "global"
                 problems.append(
                     Problem(
                         "memory_over_budget",
-                        f"{where}: over the {layer.budget}-character budget; left out "
-                        f"{', '.join(layer.dropped)}",
+                        f"{where}: the plugin's notes are over the {layer.budget}-character "
+                        f"budget; indexed only: {', '.join(public)}",
                     )
                 )
     return checked, problems

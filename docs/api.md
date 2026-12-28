@@ -171,7 +171,7 @@ The same codes apply without `--json`, where the message goes to stderr.
 | `repo_exists`, `dest_not_empty` | `new` | pick another name or folder |
 | `uv_missing` | `new` (exit 3) | |
 | `memory_unreadable`, `bad_argument` | `memory show`, `memory check`: a memory file isn't UTF-8, or `--repo` isn't `owner/name` | |
-| `memory_over_budget` | `memory check`: one per layer over its budget | |
+| `memory_over_budget` | `memory check`: one per layer whose plugin notes are over its budget | |
 | `repo_unusable` | `fleet list` (one per repo that isn't its checkout) | |
 | `git_missing`, `gh_missing`, `bash_missing`, `fetch_failed`, `remote_unreachable` | any (exit 3) | |
 | `refused` | a refusal that has no code of its own yet | |
