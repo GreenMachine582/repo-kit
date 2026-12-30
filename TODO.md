@@ -21,13 +21,11 @@ Done when `rk fleet doctor` is all OK from the MC container.
 
 ## Trunk-only repos: the main-only and live profiles
 
-For repos with one long-lived branch. `live` is for repos whose `main` is what runs, HomeLab (whose `dev` is already
-gone); `main-only` is for repos that release from it, repo-kit itself and homelab-cluster. Both are opt-in, and
-dev-main stays the default. Both ship in 0.9.0, and each repo switches after that.
+For repos with one long-lived branch. `live` is for repos whose `main` is what runs; `main-only` is for repos that
+release from it: repo-kit itself, HomeLab and homelab-cluster. Both are opt-in, and dev-main stays the default. Both ship in 0.9.0, and each repo switches after that.
 
-Done when HomeLab is on live, homelab-cluster and repo-kit are on main-only, and `rk github diff` matches on each.
+Done when HomeLab, homelab-cluster and repo-kit are on main-only, and `rk github diff` matches on each.
 
-- [ ] **(you)** Switch HomeLab to live (its dev is already gone)
 - [ ] **(you)** Adopt homelab-cluster on main-only
 - [ ] **(you)** Apply repo-kit's switch to main-only and delete dev
 

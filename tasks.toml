@@ -23,11 +23,10 @@ done_when = "the API is frozen and MC's own repos are managed by rk."
 title = "Trunk-only repos: the main-only and live profiles"
 order = 8
 summary = """
-For repos with one long-lived branch. `live` is for repos whose `main` is what runs, HomeLab (whose `dev` is already
-gone); `main-only` is for repos that release from it, repo-kit itself and homelab-cluster. Both are opt-in, and
-dev-main stays the default. Both ship in 0.9.0, and each repo switches after that.
+For repos with one long-lived branch. `live` is for repos whose `main` is what runs; `main-only` is for repos that
+release from it: repo-kit itself, HomeLab and homelab-cluster. Both are opt-in, and dev-main stays the default. Both ship in 0.9.0, and each repo switches after that.
 """
-done_when = "HomeLab is on live, homelab-cluster and repo-kit are on main-only, and `rk github diff` matches on each."
+done_when = "HomeLab, homelab-cluster and repo-kit are on main-only, and `rk github diff` matches on each."
 
 [phases.v0-9-1]
 title = "0.9.1: small fixes and pip-audit"
@@ -95,23 +94,6 @@ acceptance = [
   "Done tasks are prunable once on main (`prune_after_merge`), and `release_due` never fires",
   "`[deploy].environment` is created by `rk configure` for main alone; `rk doctor` checks it and the `[deploy].secrets` in it",
   "docs/adoption.md has the switch and the HomeLab and homelab-cluster steps",
-]
-
-[[tasks]]
-id = "switch-homelab"
-title = "Switch HomeLab to live (its dev is already gone)"
-type = "chore"
-phase = "trunk-only"
-owner = "you"
-depends_on = ["live-profile"]
-summary = """
-After 0.9.0: follow docs/adoption.md#homelab, including `environment: production` in deploy.yml and moving the two
-deploy secrets into that environment.
-"""
-acceptance = [
-  "HomeLab is on live at 0.9.0 or later, and `rk github diff` matches",
-  "`repo-kit: dev` and `repo-kit: tags` are deleted, and gth-pr-bot's environment is on main",
-  "DEPLOY_ENDPOINT_URL and DEPLOY_SECRET are in the production environment only, and `rk doctor` is OK",
 ]
 
 [[tasks]]
