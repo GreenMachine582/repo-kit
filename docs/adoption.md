@@ -122,28 +122,8 @@ repo others pin by tag goes to `main-only`; a repo whose `main` is what runs goe
 
 ### HomeLab
 
-On `dev-main` at 0.7.0, but `dev` is already gone from origin: PR #66 (`dev` → `main`) merged with delete-on-merge on,
-and the admin bypass let GitHub delete the branch. Its `main` is what runs (`deploy.yml` calls the n8n/Camunda
-webhook, which runs Ansible), it has never tagged, and its deploy secrets are repo-level. It goes to `live`, with the
-0.9.0 upgrade in the same PR (the first release with `live`), following [Switching profile](#switching-profile):
-
-1. On a branch from `main`, in `.repo-kit.toml`: `profile = "live"`, and
-   ```toml
-   [deploy]
-   environment = "production"
-   secrets = ["DEPLOY_ENDPOINT_URL", "DEPLOY_SECRET"]
-   ```
-   In `.github/workflows/deploy.yml`, give the `trigger` job `environment: production`, or it can't read the
-   secrets once they move. Then `rk upgrade 0.9.0`, delete `.release-please-manifest.json`, and open the PR into
-   `main`.
-2. After it merges:
-   - `rk github diff`, then `rk github apply`: default branch `main`, a strict `repo-kit: main`, and the stale
-     `repo-kit: dev` and `repo-kit: tags` deleted. The old `main: commit-style` ruleset is left alone; its check is
-     in `[checks].required` already.
-   - `rk configure`: creates `production`, usable only from `main`, moves gth-pr-bot's environment to `main`, and
-     names the two secrets to move.
-   - For each: `gh secret set NAME --env production` (paste the value), then `gh secret delete NAME`.
-   - `rk doctor`: the deploy line is OK.
+On `main-only`, and staying there: the owner chose it over `live`. Nothing deploys on a merge (its `deploy.yml` is
+gone): the owner pulls `main` and runs Ansible by hand, so a release is a changelog and a tag.
 
 ### homelab-cluster
 
@@ -161,6 +141,9 @@ release is only a changelog and a tag.
 3. Before it merges: give both Apps access to the repo and run `rk configure`, so the first `release` run finds its
    key.
 4. After it merges: `rk github apply`, then delete the old `main` ruleset, which the diff lists as left alone.
+5. Once, on the first release PR: its PR titles used to be conventional, so release-please lists each change twice, from
+   the commit and from its merge commit. Drop the merge-commit lines from `CHANGELOG.md` and from the PR body (the
+   GitHub Release notes), then merge it before anything else reaches `main`, which would regenerate both.
 
 ## `doctor`
 
