@@ -147,15 +147,20 @@ webhook, which runs Ansible), it has never tagged, and its deploy secrets are re
 
 ### homelab-cluster
 
-Not on rk: `main` only, no releases, its own `main` ruleset, and its own `commit-style` and `public-guard` checks.
-Flux pulls `main`, so it goes to `live` with no `[deploy]`: no workflow holds a deploy secret.
+`main` only, its own `main` ruleset, and its own `commit-style`, `public-guard` and `sops-guard` checks. Flux pulls
+`main`, so `live` would fit, but the owner chose `main-only` to match how HomeLab runs. Every merge still deploys; a
+release is only a changelog and a tag.
 
-1. `rk bootstrap --profile live` in a checkout of `main`, after writing `.repo-kit.toml` with
-   `[checks].required = ["commit-style", "public-guard"]` and `pr_title = "conventional"` (its commit-style job
-   already demands a conventional title).
-2. Pin its unpinned actions (`actions/checkout@v7`, `actions/setup-python@v7`) by commit in the same PR, or
-   `pr-checks / zizmor` fails.
-3. After it merges: `rk github apply`, then delete the old `main` ruleset, which the diff lists as left alone.
+1. On a branch, write `.repo-kit.toml` with `[checks].required = ["commit-style", "public-guard", "sops-guard"]` and
+   `pr_title = "not-conventional"`, then `rk install --profile main-only`. Leave none of the three out: deleting the
+   old ruleset in step 4 stops requiring any check that isn't listed.
+2. In the same PR:
+   - `commit-style` stops checking the PR title, and the checkouts set `persist-credentials: false` (zizmor);
+   - Renovate gets a plain `prTitle`, `gitIgnoredAuthors` with gth-pr-bot's address (or its base merges make Renovate
+     stop updating the PR), and a rule that leaves repo-kit's pin to `rk upgrade`.
+3. Before it merges: give both Apps access to the repo and run `rk configure`, so the first `release` run finds its
+   key.
+4. After it merges: `rk github apply`, then delete the old `main` ruleset, which the diff lists as left alone.
 
 ## `doctor`
 

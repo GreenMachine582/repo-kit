@@ -24,10 +24,10 @@ title = "Trunk-only repos: the main-only and live profiles"
 order = 8
 summary = """
 For repos with one long-lived branch. `live` is for repos whose `main` is what runs, HomeLab (whose `dev` is already
-gone) and homelab-cluster; `main-only` is for repos that release from it, repo-kit itself. Both are opt-in, and
+gone); `main-only` is for repos that release from it, repo-kit itself and homelab-cluster. Both are opt-in, and
 dev-main stays the default. Both ship in 0.9.0, and each repo switches after that.
 """
-done_when = "HomeLab and homelab-cluster are on live, repo-kit is on main-only, and `rk github diff` matches on each."
+done_when = "HomeLab is on live, homelab-cluster and repo-kit are on main-only, and `rk github diff` matches on each."
 
 [phases.v0-9-1]
 title = "0.9.1: small fixes and pip-audit"
@@ -116,14 +116,14 @@ acceptance = [
 
 [[tasks]]
 id = "adopt-homelab-cluster"
-title = "Adopt homelab-cluster on live"
+title = "Adopt homelab-cluster on main-only"
 type = "chore"
 phase = "trunk-only"
 owner = "you"
 depends_on = ["live-profile"]
 summary = "After 0.9.0: follow docs/adoption.md#homelab-cluster, then add it to [fleet.repos]."
 acceptance = [
-  "homelab-cluster has had one `rk bootstrap --profile live`, and `rk github diff` matches",
+  "homelab-cluster is on main-only and enrolled for both Apps, and `rk github diff` matches",
   "Its old `main` ruleset is deleted, and it is in [fleet.repos]",
 ]
 
