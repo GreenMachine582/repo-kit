@@ -101,7 +101,7 @@ the default. Switching later is an edit and an `rk sync` ([adoption.md](adoption
 | Rulesets | `repo-kit: dev`, `repo-kit: main`, `repo-kit: tags` | `repo-kit: main`, `repo-kit: tags` | `repo-kit: main` (strict) |
 | Apps | gth-pr-bot (on `dev`), gth-release-bot (on `main`) | Both, on `main` | gth-pr-bot, on `main` |
 | Tasks | Prunable once a tag ships them; `release_due` | As dev-main | Prunable once on `main` (`prune_after_merge`); no `release_due` |
-| For | Libraries and services that others pin by tag | Trunk-only repos others pin by tag, such as repo-kit | Repos whose `main` is deployed or pulled: infrastructure (HomeLab, homelab-cluster) |
+| For | Libraries and services that others pin by tag | Trunk-only repos that release, such as repo-kit and homelab-cluster | Repos whose `main` is deployed or pulled: infrastructure |
 
 The profile alone decides whether a repo releases, so no key can contradict it. These are errors:
 `[release].back_merge = true` with `main-only` (there is no second branch), any `[release]` key or
